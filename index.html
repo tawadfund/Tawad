@@ -98,13 +98,36 @@ tr.grp th{background:var(--g2);color:var(--g);font-weight:700;font-size:14px;pad
       <button type="button" id="oBack" class="hide" style="width:100%;margin-top:8px">تغيير البيانات أو إعادة الإرسال</button>
     </form>
     <form id="pwF" class="card hide" style="text-align:start">
-      <p style="margin-top:0"><b>تفضل وغيّر كلمة السر حقتك</b><br><span class="mut">بعدها تدخل برقم هويتك وكلمة السر.</span></p>
+      <p style="margin-top:0"><b>تفضل وغيّر كلمة السر حقتك</b><br><span class="mut">بعدها تدخل بكلمة السر الجديدة.</span></p>
       <label>كلمة السر الجديدة (6 خانات أو أكثر)<input id="pw1" type="password" autocomplete="new-password" minlength="6" required></label>
       <label>أعد كتابتها<input id="pw2" type="password" autocomplete="new-password" minlength="6" required></label>
       <p class="err" id="pwErr"></p>
       <button class="pri" style="width:100%">حفظ كلمة السر والدخول</button>
     </form>
+    <form id="admF" class="card hide" style="text-align:start">
+      <p style="margin-top:0"><b>دخول الإشراف</b><br><span class="mut">بإيميل الإشراف وكلمة سره، وبعدها رمز تطبيق Authenticator.</span></p>
+      <label>إيميل الإشراف<input id="aEmail" type="email" dir="ltr" autocomplete="username" required></label>
+      <label>كلمة السر<input id="aPw" type="password" autocomplete="current-password" required></label>
+      <p class="err" id="aErr"></p>
+      <button class="pri" style="width:100%">دخول</button>
+      <p style="margin:10px 0 0"><a href="#" id="aFirst">أول مرة أو نسيت كلمة السر؟</a></p>
+    </form>
+    <form id="admOtpF" class="card hide" style="text-align:start">
+      <p class="mut" id="aoInfo" style="margin-top:0">اكتب إيميل الإشراف، ويوصلك رمز مؤقت. بعدها تسوي كلمة السر وتربط تطبيق Authenticator.</p>
+      <label>إيميل الإشراف<input id="aoEmail" type="email" dir="ltr" autocomplete="username" required></label>
+      <label id="aoCodeL" class="hide">الرمز المؤقت<input id="aoCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label>
+      <p class="err" id="aoErr"></p>
+      <button class="pri" style="width:100%" id="aoBtn">إرسال الرمز</button>
+    </form>
+    <form id="mfaF" class="card hide" style="text-align:start">
+      <div id="mfaBox"></div>
+      <label>الرمز من التطبيق (6 أرقام)<input id="mfaCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
+      <p class="err" id="mfaErr"></p>
+      <button class="pri" style="width:100%">تأكيد</button>
+      <button type="button" id="mfaOut" style="width:100%;margin-top:8px">خروج</button>
+    </form>
     <p><a href="#" id="swLogin">أول مرة تدخل؟ أو نسيت كلمة السر؟</a></p>
+    <p><a href="#" id="swRole">دخول الإشراف</a></p>
     <p class="mut">نسخة تجريبية · للاستفسار تواصل مع إدارة الصندوق</p>
   </section>
 
@@ -120,7 +143,7 @@ tr.grp th{background:var(--g2);color:var(--g);font-weight:700;font-size:14px;pad
 <div id="agree" class="hide"></div>
 <div id="dlgHost"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous" onerror="document.body.insertAdjacentHTML('afterbegin','<p style=&quot;color:#b3261e;text-align:center;padding:12px&quot;>تعذّر تحميل المنصة، حدّث الصفحة أو تأكد من الإنترنت</p>')"></script>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <script>
 {
@@ -206,7 +229,7 @@ function bankChips(ms, f, owners, done){
 }
 const ymd = d => d ? new Date(d).toLocaleDateString('en-GB') : '';
 const monthTxt = d => { if(!d) return ''; const x = new Date(d); return MONTHS[x.getMonth()] + ' ' + x.getFullYear(); };
-let me = null, admins = {}, route = '';
+let me = null, admins = {}, route = '', mode = null, meAdm = false;
 
 function toast(t){ const d = document.createElement('div'); d.className='toast'; d.textContent=t; document.body.appendChild(d); setTimeout(()=>d.remove(), 3500); }
 function errMsg(e){ return (e && (e.message || e.error_description)) || 'حدث خطأ'; }
@@ -249,9 +272,13 @@ $('loginF').onsubmit = async e => {
 const LOGIN_MSG = {bad:'رقم الهوية أو كلمة السر غير صحيحة', too_many:'محاولات كثيرة، حاول بعد 15 دقيقة',
   no_password:'ما سويت كلمة سر لين الحين. اضغط "أول مرة تدخل؟" تحت', not_found:'رقم الهوية غير مسجل لعضو نشط، تواصل مع الإدارة'};
 let pwPending = FROM_LINK;
-function loginMode(m){ ['loginF','otpF','pwF'].forEach(x => $(x).classList.toggle('hide', x !== m)); $('swLogin').classList.toggle('hide', m === 'pwF');
+const FORMS = ['loginF','otpF','pwF','admF','admOtpF','mfaF'];
+function loginMode(m){ FORMS.forEach(x => $(x).classList.toggle('hide', x !== m));
+  $('swLogin').classList.toggle('hide', !['loginF','otpF'].includes(m));
   $('swLogin').textContent = m === 'loginF' ? 'أول مرة تدخل؟ أو نسيت كلمة السر؟' : 'رجوع للدخول بكلمة السر';
-  $('lHint').textContent = m === 'loginF' ? 'ادخل برقم الهوية وكلمة السر' : m === 'otpF' ? 'الدخول برمز مؤقت على الإيميل' : 'كلمة السر'; }
+  $('swRole').classList.toggle('hide', !['loginF','admF','admOtpF'].includes(m));
+  $('swRole').textContent = m === 'loginF' ? 'دخول الإشراف' : 'رجوع لدخول الأعضاء';
+  $('lHint').textContent = {loginF:'ادخل برقم الهوية وكلمة السر', otpF:'الدخول برمز مؤقت على الإيميل', pwF:'كلمة السر', admF:'لوحة الإشراف', admOtpF:'تجهيز حساب الإشراف', mfaF:'التحقق بخطوتين'}[m] || ''; }
 $('pwF').onsubmit = async e => {
   e.preventDefault(); $('pwErr').textContent = ''; const pw = $('pw1').value;
   if(pw.length < 6){ $('pwErr').textContent = 'كلمة السر 6 خانات أو أكثر'; return; }
@@ -305,27 +332,115 @@ $('otpF').onsubmit = async e => {
 $('oBack').onclick = () => { otpStageSet('send'); $('oCode').value=''; $('oErr').textContent=''; $('oInfo').textContent = 'اكتب رقم هويتك وجوالك المسجلين في الصندوق، ويوصلك رمز مؤقت على إيميلك المسجل عندنا. بعدها تسوي كلمة السر حقتك.'; };
 $('swLogin').onclick = e => { e.preventDefault(); loginMode($('loginF').classList.contains('hide') ? 'loginF' : 'otpF'); if(!$('otpF').classList.contains('hide')){ otpStageSet('send'); $('oNid').value = $('oNid').value || $('lNid').value; } };
 $('logout').onclick = async () => { await sb.auth.signOut(); };
+// ---------- دخول الإشراف ----------
+$('swRole').onclick = e => { e.preventDefault(); loginMode($('loginF').classList.contains('hide') ? 'loginF' : 'admF'); };
+$('aFirst').onclick = e => { e.preventDefault(); aoStageSet('send'); $('aoEmail').value = $('aoEmail').value || $('aEmail').value; loginMode('admOtpF'); };
+$('admF').onsubmit = async e => {
+  e.preventDefault(); $('aErr').textContent = ''; const btn = e.submitter; btn.disabled = true;
+  const {error} = await sb.auth.signInWithPassword({email: $('aEmail').value.trim().toLowerCase(), password: $('aPw').value});
+  if(error) $('aErr').textContent = /rate|many/i.test(error.message) ? 'محاولات كثيرة، حاول بعد شوي' : 'إيميل الإشراف أو كلمة السر غير صحيحة';
+  btn.disabled = false;
+};
+let aoStage = 'send';
+function aoStageSet(st){ aoStage = st; $('aoCodeL').classList.toggle('hide', st === 'send'); $('aoEmail').readOnly = st !== 'send';
+  $('aoBtn').textContent = st === 'send' ? 'إرسال الرمز' : 'تأكيد الرمز'; $('aoErr').textContent = '';
+  if(st === 'send') $('aoInfo').textContent = 'اكتب إيميل الإشراف، ويوصلك رمز مؤقت. بعدها تسوي كلمة السر وتربط تطبيق Authenticator.';
+  if(st === 'verify') setTimeout(() => $('aoCode').focus(), 50); }
+$('admOtpF').onsubmit = async e => {
+  e.preventDefault(); $('aoErr').textContent = ''; const btn = $('aoBtn'); btn.disabled = true;
+  const email = $('aoEmail').value.trim().toLowerCase();
+  try{
+    if(aoStage === 'send'){
+      const {data: d, error} = await sb.rpc('tw_admin_email_login', {p_email: email});
+      if(error) throw new Error(/function|schema cache/.test(error.message) ? 'دخول الإشراف مو مفعّل في قاعدة البيانات لين الحين' : errMsg(error));
+      if(d && d.error) throw new Error({too_many:'محاولات كثيرة، حاول بعد 15 دقيقة', bad:'اكتب إيميل صحيح', email_taken:'هذا الإيميل مستخدم لدخول عضو. إيميل الإشراف لازم يكون غير إيميل العضوية'}[d.error] || 'تعذّر الإرسال');
+      const {error: e2} = await sb.auth.signInWithOtp({email, options: {shouldCreateUser: false, emailRedirectTo: location.origin + '/'}});
+      if(e2 && /rate|seconds/i.test(e2.message)) throw new Error('انتظر دقيقة وحاول مرة ثانية');
+      $('aoInfo').innerHTML = 'إذا الإيميل مسجل كإيميل إشراف، بيوصلك رمز أو رابط خلال دقيقة. افتح الرابط من نفس الجهاز، أو اكتب الرمز تحت. شيك على البريد غير الهام (Spam) بعد.';
+      aoStageSet('verify');
+    } else {
+      pwPending = true;
+      const {error} = await sb.auth.verifyOtp({email, token: $('aoCode').value.trim(), type: 'email'});
+      if(error){ pwPending = false; throw new Error('الرمز غير صحيح أو انتهت صلاحيته'); }
+    }
+  } catch(err){ $('aoErr').textContent = errMsg(err); }
+  btn.disabled = false;
+};
+// ---------- Authenticator ----------
+let mfaFactor = null, mfaNew = false;
+function qrImg(src){ const i = document.createElement('img'); i.src = src; i.alt = 'رمز QR'; i.style.cssText = 'width:200px;height:200px;display:block;margin:auto'; return i; }
+async function mfaEnrollNew(){
+  const {data: f} = await sb.auth.mfa.listFactors();
+  for(const x of (f?.all || []).filter(x => x.factor_type === 'totp' && x.status !== 'verified')) await sb.auth.mfa.unenroll({factorId: x.id});
+  const {data, error} = await sb.auth.mfa.enroll({factorType: 'totp', friendlyName: 'تواد ' + new Date().toISOString().slice(0, 16)});
+  if(error) throw error; return data;
+}
+function enrollHtml(secret){ return `<ol style="padding-inline-start:20px;margin:0 0 8px"><li>افتح تطبيق Authenticator (Microsoft أو Google) واضغط <b>+</b> ثم «مسح رمز QR».</li><li>امسح الرمز اللي تحت.</li><li>اكتب الرقم اللي يطلع في التطبيق.</li></ol>
+  <div class="qrh" style="background:#fff;padding:8px;border-radius:12px"></div>
+  <p class="mut" style="font-size:13px">إذا فاتح من نفس الجوال وما تقدر تمسح، أضف الحساب يدوي بهالمفتاح:<br><b dir="ltr" style="word-break:break-all">${esc(secret)}</b></p>`; }
+async function mfaScreen(){
+  $('loginV').classList.remove('hide'); $('mainV').classList.add('hide'); loginMode('mfaF'); $('mfaErr').textContent = ''; $('mfaCode').value = ''; $('mfaBox').innerHTML = '<p class="mut">جارٍ التحميل…</p>';
+  try{
+    const {data: f, error} = await sb.auth.mfa.listFactors(); if(error) throw error;
+    const ver = (f.totp || []).filter(x => x.status === 'verified');
+    if(ver.length){ mfaFactor = ver[0].id; mfaNew = false; $('mfaBox').innerHTML = '<p style="margin-top:0"><b>افتح تطبيق Authenticator</b> واكتب الرمز الحالي لصندوق تواد.</p>'; }
+    else { const en = await mfaEnrollNew(); mfaFactor = en.id; mfaNew = true;
+      $('mfaBox').innerHTML = '<p style="margin-top:0"><b>اربط تطبيق Authenticator</b><br><span class="mut">مرة وحدة بس. بعدها كل دخول للإشراف يطلب الرمز من التطبيق.</span></p>' + enrollHtml(en.totp.secret);
+      $('mfaBox').querySelector('.qrh').appendChild(qrImg(en.totp.qr_code)); }
+  } catch(err){ $('mfaErr').textContent = errMsg(err); }
+  setTimeout(() => $('mfaCode').focus(), 50);
+}
+$('mfaF').onsubmit = async e => {
+  e.preventDefault(); $('mfaErr').textContent = ''; const btn = e.submitter; btn.disabled = true;
+  const {error} = await sb.auth.mfa.challengeAndVerify({factorId: mfaFactor, code: digits($('mfaCode').value)});
+  btn.disabled = false;
+  if(error){ $('mfaErr').textContent = 'الرمز غير صحيح، تأكد من وقت الجوال واكتب الرمز الجديد'; return; }
+  if(mfaNew) toast('تفعّل Authenticator. أنصحك تضيف جهاز احتياطي من الإعدادات');
+  const {data: {session}} = await sb.auth.getSession(); boot(session);
+};
+$('mfaOut').onclick = async () => { await sb.auth.signOut(); };
+// جلسة الإشراف تنقفل بعد 30 دقيقة بدون استخدام
+let idleT = null; const IDLE_EV = ['click','keydown','touchstart'];
+function idleReset(){ clearTimeout(idleT); idleT = setTimeout(async () => { toast('انقفلت جلسة الإشراف بعد 30 دقيقة بدون استخدام'); await sb.auth.signOut(); }, 30 * 60e3); }
+function startIdle(){ stopIdle(); IDLE_EV.forEach(ev => addEventListener(ev, idleReset, {passive: true})); idleReset(); }
+function stopIdle(){ clearTimeout(idleT); IDLE_EV.forEach(ev => removeEventListener(ev, idleReset)); }
 sb.auth.onAuthStateChange((ev, session) => { if(['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT'].includes(ev)) setTimeout(() => boot(session), 0); });
 
 async function boot(session){
-  if(!session){ me = null; $('loginV').classList.remove('hide'); $('mainV').classList.add('hide'); if(!$('pwF').classList.contains('hide')) loginMode('loginF'); return; }
+  stopIdle();
+  if(!session){ me = null; mode = null; $('loginV').classList.remove('hide'); $('mainV').classList.add('hide'); if(['pwF','mfaF'].some(x => !$(x).classList.contains('hide'))) loginMode('loginF'); return; }
   if(pwPending){ $('loginV').classList.remove('hide'); $('mainV').classList.add('hide'); loginMode('pwF'); setTimeout(() => $('pw1').focus(), 50); return; }
-  const {data} = await sb.from('members').select('*').eq('user_id', session.user.id).maybeSingle();
-  if(!data){ $('lErr').textContent = $('oErr').textContent = 'حسابك غير مرتبط بعضو نشط، تواصل مع الإدارة'; await sb.auth.signOut(); return; }
-  me = data;
+  const {data: w, error: we} = await sb.rpc('tw_whoami');
+  const kind = we ? 'member' : w?.kind;
+  const fail = async t => { me = null; loginMode(kind === 'admin' || kind === 'revoked' ? 'admF' : 'loginF'); $('lErr').textContent = $('oErr').textContent = $('aErr').textContent = t; await sb.auth.signOut(); };
+  if(kind === 'revoked') return fail('صلاحية الإشراف انشالت عن هذا الحساب. ادخل كعضو برقم هويتك.');
+  if(kind !== 'admin' && kind !== 'member') return fail('حسابك غير مرتبط بعضو نشط، تواصل مع الإدارة');
+  let data;
+  if(kind === 'admin'){
+    const {data: aal} = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    if(aal?.currentLevel !== 'aal2') return mfaScreen();
+    ({data} = await sb.from('members').select('*').eq('id', w.member_id).maybeSingle());
+    if(!data) return fail('تعذّر تحميل حساب الإشراف، تواصل مع السوبر أدمن');
+    me = data; mode = 'admin'; meAdm = true; startIdle();
+  } else {
+    ({data} = await sb.from('members').select('*').eq('user_id', session.user.id).maybeSingle());
+    if(!data) return fail('حسابك غير مرتبط بعضو نشط، تواصل مع الإدارة');
+    meAdm = !!data.is_admin; me = {...data, is_admin: false, is_super: false}; mode = 'member';
+  }
   const {data: ad} = await sb.rpc('admin_names'); admins = {}; (ad||[]).forEach(a => admins[a.id] = a);
-  $('who').textContent = me.full_name + (me.is_super ? ' · سوبر أدمن' : me.is_admin ? ' · أدمن' : '');
+  $('who').textContent = me.full_name + (mode === 'admin' ? (me.is_super ? ' · لوحة الإشراف · سوبر أدمن' : ' · لوحة الإشراف') : '');
   $('loginV').classList.add('hide'); $('mainV').classList.remove('hide');
   render();
 }
 window.addEventListener('hashchange', () => me && render());
 
 function render(){
-  const tabs = [['me','كشفي']];
+  const home = mode === 'admin' ? 'requests' : 'me';
+  const tabs = mode === 'admin' ? [] : [['me','كشفي']];
   if(me.is_admin) tabs.push(['requests','الطلبات'],['members','الأعضاء'],['tx','الحركات'],['recon','المطابقة'],['report','التقرير'],['fees','بند الرسوم']);
   tabs.push(['settings','الإعدادات']);
-  route = (location.hash.slice(1) || 'me').split('-')[0];
-  if(!tabs.some(t => t[0]===route) && route !== 'loan' && !(route === 'member' && me.is_admin)) route = 'me';
+  route = (location.hash.slice(1) || home).split('-')[0];
+  if(!tabs.some(t => t[0]===route) && route !== 'loan' && !(route === 'member' && me.is_admin)) route = home;
   $('tabs').innerHTML = tabs.map(([k,t]) => `<a href="#${k}" class="${route===k?'on':''}">${t}</a>`).join('');
   $('view').innerHTML = '<p class="mut">جارٍ التحميل…</p>';
   ({me:viewMe, requests:viewRequests, members:viewMembers, tx:viewTx, recon:viewRecon, report:viewReport, fees:viewFees, settings:viewSettings, loan:viewLoanRoute, member:viewMemberRoute}[route])().catch(e => $('view').innerHTML = `<p class="err">${esc(errMsg(e))}</p>`);
@@ -446,7 +561,7 @@ async function viewLoanRoute(){
   const log = [['اعتماد وجدولة', l.approved_by, l.approved_at], ['رفع الوثائق', null, l.docs_at], ['مراجعة الوثائق', l.verified_by, l.verified_at], ['الاعتماد الثاني', l.released_by, l.released_at], ['الصرف', l.disbursed_by, l.disbursed_at]].filter(x => x[2]);
   const [ua, us, ur] = await Promise.all([signed(l.agreement_path), signed(l.standing_order_path), signed(l.receipt_path)]);
   const doc = (u, t) => u ? `<a class="btn" href="${u}" target="_blank" rel="noopener">${t}</a>` : `<span class="btn" style="opacity:.45">${t}</span>`;
-  $('view').innerHTML = `<p><a href="#${me.is_admin && m?.id !== me.id ? 'requests' : 'me'}">← رجوع</a></p>
+  $('view').innerHTML = `<p><a href="#${me.is_admin ? 'requests' : 'me'}">← رجوع</a></p>
   <div class="card"><div class="row sp"><h2>قرض ${mLink(m?.id, m?.full_name || '')}</h2><span class="chip">${ST[l.status]}</span></div>
   <div class="kpis" style="margin:10px 0"><div class="kpi"><span class="mut">إجمالي القرض</span><b>${fmt(l.total || l.amount)}</b></div><div class="kpi"><span class="mut">المسدد</span><b>${fmt(paid)}</b></div><div class="kpi key"><span class="mut">المتبقي</span><b>${fmt((l.total||0) - paid)}</b></div></div>
   ${l.prev_balance > 0 ? `<p class="mut">يشمل المتبقي من القرض السابق ${fmt(l.prev_balance)} + قرض إضافي ${fmt(l.amount)}</p>` : ''}
@@ -541,10 +656,11 @@ async function viewRequests(){
 function editMember(m, done){
       dialog('بيانات ' + esc(m.full_name), `<div class="g2"><label>الجوال<input name="phone" inputmode="tel" value="${esc(m.phone || '')}"></label><label>البريد<input name="email" type="email" value="${esc(m.email || '')}"></label>
         <label>الآيبان<input name="iban" dir="ltr" placeholder="SA.." value="${esc(m.iban || '')}"></label><label>بنك العضو<input name="own_bank" value="${esc(m.own_bank || '')}"></label>
-        <label>المدينة<input name="city" value="${esc(m.city || '')}"></label></div><p class="mut">رقم الهوية ما يتعدل من هنا لأن الدخول مربوط فيه.</p>`,
+        <label>المدينة<input name="city" value="${esc(m.city || '')}"></label>${me.is_super && m.is_admin && !m.is_super ? `<label>إيميل الإشراف<input name="admin_email" type="email" dir="ltr" value="${esc(m.admin_email || '')}" placeholder="غير إيميل العضوية"></label>` : ''}</div><p class="mut">رقم الهوية ما يتعدل من هنا لأن الدخول مربوط فيه.${m.id === me.id ? ' بياناتك أنت يعدّلها أدمن ثاني.' : ''}</p>`,
         async d => { const iban = (d.get('iban') || '').replace(/\s/g, '').toUpperCase() || null;
           if(iban && !ibanOk(iban)) throw new Error('الآيبان غير صحيح — لازم SA و22 رقم');
           const upd = {phone: d.get('phone').trim() || null, email: d.get('email').trim() || null, iban, own_bank: d.get('own_bank').trim() || null, city: d.get('city').trim() || null};
+          if(d.has('admin_email')) upd.admin_email = (d.get('admin_email') || '').trim().toLowerCase() || null;
           const {error} = await sb.from('members').update(upd).eq('id', m.id); if(error) throw error; Object.assign(m, upd); toast('تم الحفظ'); done(); }, 'حفظ');
 }
 
@@ -571,7 +687,7 @@ async function viewMembers(){
       || '<tr><td colspan="8" class="mut">لا يوجد أعضاء في هذا الحساب.</td></tr>';
     $('mBody').querySelectorAll('[data-edit]').forEach(a => a.onclick = e => { e.preventDefault(); editMember(all.find(x => x.id === +a.dataset.edit), draw); });
     $('mBody').querySelectorAll('[data-adm]').forEach(a => a.onclick = e => { e.preventDefault(); const m = all.find(x => x.id === +a.dataset.adm), on = !m.is_admin;
-      dialog(on ? 'تعيين أدمن' : 'إلغاء الأدمن', on ? `<p><b>${esc(m.full_name)}</b> بيصير أدمن: يدخل الحركات ويطابق الحوالات ويراجع الطلبات ويشوف كل الأعضاء. ما يقدر يغيّر صلاحيات أحد.</p>` : `<p><b>${esc(m.full_name)}</b> بيرجع عضو عادي ويشوف صفحته بس.</p>`, async () => {
+      dialog(on ? 'تعيين أدمن' : 'إلغاء الأدمن', on ? `<p><b>${esc(m.full_name)}</b> بيصير أدمن: يدخل الحركات ويطابق الحوالات ويراجع الطلبات ويشوف كل الأعضاء. ما يقدر يغيّر صلاحيات أحد.</p><p class="mut">بعدها افتح «تعديل» بياناته وحط له <b>إيميل الإشراف</b> (غير إيميل العضوية)، عشان يدخل من «دخول الإشراف» ويربط Authenticator.</p>` : `<p><b>${esc(m.full_name)}</b> بيرجع عضو عادي ويشوف صفحته بس.</p>`, async () => {
         const {data, error} = await sb.rpc('tw_set_admin', {p_member: m.id, p_admin: on}); if(error) throw new Error(/function|schema cache/.test(error.message) ? 'شغّل كود الصلاحيات في Supabase أول' : errMsg(error));
         if(data !== 'ok') throw new Error({only_super:'بس السوبر أدمن يقدر يغيّر الصلاحيات', super_target:'ما يصير تغيّر صلاحية سوبر أدمن', self:'ما تقدر تغيّر صلاحيتك'}[data] || data);
         m.is_admin = on; toast(on ? 'صار أدمن' : 'رجع عضو'); draw(); }, on ? 'تعيين' : 'إلغاء'); });
@@ -877,10 +993,24 @@ async function viewSettings(){
     if(error) throw new Error(/same|different/i.test(error.message) ? 'اختر كلمة سر غير القديمة' : /reauth|nonce/i.test(error.message) ? 'لازم تأكيد من الإيميل: استخدم "نسيت كلمة السر" من صفحة الدخول' : errMsg(error));
     e.target.reset(); toast('انحفظت كلمة السر الجديدة'); }); };
   pushCard();
+  if(mode === 'member' && meAdm) $('view').insertAdjacentHTML('afterbegin', '<div class="rules">أنت مشرف في الصندوق. هذي صفحتك كعضو، ولوحة الإشراف تدخلها من صفحة الدخول ← <b>دخول الإشراف</b> بإيميل الإشراف وتطبيق Authenticator.</div>');
+  if(mode === 'admin') mfaCard();
   if($('sigF')) $('sigF').onsubmit = e => { e.preventDefault(); const f = new FormData(e.target).get('f'); run(e.submitter, async () => {
     const blob = await cleanSig(f); const path = await upload(new File([blob], 'sig.png', {type:'image/png'}), `signatures/${me.id}`);
     const {error} = await sb.from('members').update({signature_path: path}).eq('id', me.id); if(error) throw error;
     me.signature_path = path; admins[me.id] = {...(admins[me.id]||{}), signature_path: path}; toast('تم حفظ التوقيع'); render(); }); };
+}
+async function mfaCard(){
+  const {data: f} = await sb.auth.mfa.listFactors(); const ver = (f?.totp || []).filter(x => x.status === 'verified');
+  $('view').insertAdjacentHTML('beforeend', `<div class="card" id="mfaC"><h2>Authenticator</h2><p>الأجهزة المربوطة: <b>${ver.length}</b></p>
+    <p class="mut">أضف جهاز احتياطي (جوال ثاني أو جهاز لوحي)، عشان لو ضاع جوالك تقدر تدخل. ولو ضاعت كل الأجهزة، السوبر أدمن الثاني يقدر يعيد الضبط من Supabase.</p>
+    <button type="button" id="mfaAdd">إضافة جهاز احتياطي</button></div>`);
+  $('mfaAdd').onclick = () => run($('mfaAdd'), async () => {
+    const en = await mfaEnrollNew();
+    dialog('إضافة جهاز احتياطي', enrollHtml(en.totp.secret) + '<label>الرمز من الجهاز الجديد<input name="c" inputmode="numeric" maxlength="6" required></label>', async d => {
+      const {error} = await sb.auth.mfa.challengeAndVerify({factorId: en.id, code: digits(d.get('c'))}); if(error) throw new Error('الرمز غير صحيح');
+      toast('انضاف الجهاز الاحتياطي'); render(); }, 'تأكيد');
+    $('dlgHost').querySelector('.qrh').appendChild(qrImg(en.totp.qr_code)); });
 }
 function cleanSig(file){
   return new Promise((res, rej) => { const img = new Image(), url = URL.createObjectURL(file);
