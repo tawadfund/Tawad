@@ -1049,7 +1049,8 @@ async function parsePdfStatement(file){
   for(let p = 1; p <= doc.numPages; p++){ const tc = await (await doc.getPage(p)).getTextContent();
     for(const it of tc.items){ const s = it.str.normalize('NFKC').trim(); if(s) items.push({p, x: Math.round(it.transform[4]), y: Math.round(it.transform[5]), s}); } }
   const {own, rows} = pdfRows(items);
-  if(!rows.length) throw new Error('ما قدرت أقرأ حركات من ملف PDF. تأكد إنه كشف حساب من البنك');
+  if(!rows.length){ const rc = pdfReceipt(items); if(rc) return [rc];
+    throw new Error('ما قدرت أقرأ حركات من ملف PDF. ارفع كشف حساب من البنك أو إشعار تحويل'); }
   return rows.filter(r => r.credit && r.amt > 0).map(r => { const [dd, mm, yy] = r.date.split('/'), ymd = `${yy}-${mm}-${dd}`;
     return {txn_date: ymd, kind: r.type, description: r.lines.join(' · '), amount: Math.round(r.amt*100)/100, balance: r.bal, sender_key: pdfKey(r.lines, own), period: periodOf(ymd) + '-01'}; });
 }
@@ -1077,6 +1078,28 @@ function pdfRows(items){
   let prev = null;
   rows.forEach(r => { r.credit = prev != null && Math.abs(prev + r.amt - r.bal) < 0.02 ? true : prev != null && Math.abs(prev - r.amt - r.bal) < 0.02 ? false : r.xCredit; prev = r.bal; });
   return {own, rows};
+}
+// إشعار تحويل واحد (مثل «تفاصيل العملية» من الأهلي): نقرأ الحقول من عناوينها
+function pdfReceipt(items){
+  const P = items.filter(i => i.p === 1), lines = [];
+  P.slice().sort((a, b) => b.y - a.y || a.x - b.x).forEach(i => { const L = lines.find(l => Math.abs(l.y - i.y) <= 3); if(L) L.it.push(i); else lines.push({y: i.y, it: [i]}); });
+  lines.forEach(l => { l.it.sort((a, b) => a.x - b.x); l.t = l.it.map(i => i.s).join(' '); });
+  const all = lines.map(l => l.t).join(' \n ');
+  if(!/Transaction Details|تفاصيل العملية|Transfer|حوالة|تحويل/i.test(all)) return null;
+  const val = (re, from = 0, to = lines.length) => { for(let k = from; k < to; k++) if(re.test(lines[k].t)) return {k, t: lines[k].t}; return null; };
+  const iFrom = (val(/^From\b|\bمن$/) || {}).k ?? -1, iTo = (val(/^To\b|\bإلى$/) || {}).k ?? lines.length;
+  const accIn = (a, b) => { for(let k = Math.max(0, a); k < Math.min(b, lines.length); k++){ const m = lines[k].t.match(/SA\d{22}|(?<!\d)\d{14}(?!\d)/); if(m) return m[0]; } return ''; };
+  const fromAcc = accIn(iFrom + 1, iTo), toAcc = accIn(iTo + 1, lines.length);
+  const amtL = val(/Credit Amount|مبلغ الإيداع/) || val(/^Amount\b|المبلغ$/) || val(/Total Amount/);
+  const amt = amtL ? +((amtL.t.match(/[\d,]+\.\d{2}/) || ['0'])[0].replace(/,/g, '')) : 0;
+  const dL = val(/Value Date|تاريخ الاستحقاق/) || val(/Date|التاريخ/), dm = dL && dL.t.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if(!dm || !(amt > 0)) return null;
+  const ref = ((val(/Reference|رقم المرجع/) || {t: ''}).t.match(/\d{10,}/) || [''])[0];
+  const ben = ((val(/Beneficiary|المستفيد/) || {t: ''}).t.replace(/Beneficiary|المستفيد/g, '').trim());
+  const ymd = `${dm[3]}-${dm[2]}-${dm[1]}`;
+  const key = /^SA\d{22}$/.test(fromAcc) ? 'iban:' + fromAcc : fromAcc ? 'acc:' + fromAcc : null;
+  return {txn_date: ymd, kind: 'إشعار تحويل', description: ['إشعار تحويل', fromAcc && 'من ' + fromAcc, toAcc && 'إلى ' + toAcc, ben && 'المستفيد ' + ben, ref && 'مرجع ' + ref].filter(Boolean).join(' · '),
+    amount: Math.round(amt*100)/100, balance: null, sender_key: key, period: periodOf(ymd) + '-01', ref};
 }
 function pdfKey(lines, own){
   const t = lines.join(' ');
@@ -1194,7 +1217,7 @@ async function viewRecon(){
       <div class="row"><label style="margin:0;min-width:150px">الشهر<input type="month" id="rcM" value="${rcMonth}"></label>
       <label style="margin:0;min-width:130px">الحساب<select id="rcB">${BANK_ORDER.filter(b => b !== 'other').map(b => `<option value="${b}" ${b === rcBank ? 'selected' : ''}>${BANKS[b]}</option>`).join('')}</select></label></div></div>
     <p class="mut">ارفع كشف الحساب (PDF أو Excel) مثل ما ينزل من البنك أو يوصلك على الإيميل. المنصة تتعرف على المحوّل من رقم حسابه أو آيبانه أو اسمه، وتطابقه مع مطالبات الأعضاء. التحويلات من يوم ${CUT_DAY} وطالع تُحسب للشهر الجاي.</p>
-    <form id="rcF" class="row"><input type="file" name="f" id="rcFile" style="flex:1"><button class="pri">رفع الكشف</button></form><p id="rcErr" class="err" style="margin:8px 0 0"></p></div>
+    <form id="rcF" class="row"><input type="file" name="f" id="rcFile" multiple accept=".pdf,.xlsx,.xls,.csv" style="flex:1"><button class="pri">رفع الكشف</button></form><p class="mut" style="font-size:13px;margin:6px 0 0">تقدر ترفع كشف الحساب كامل، أو إشعارات تحويل (تفاصيل العملية) واحد أو أكثر مع بعض.</p><p id="rcErr" class="err" style="margin:8px 0 0"></p></div>
   <div class="kpis"><div class="kpi"><span class="mut">حركات الكشف لهالشهر</span><b>${lines.length} · ${fmt(tot)}</b></div>
     <div class="kpi key"><span class="mut">جاهز للاعتماد</span><b>${ready.length}</b></div>
     <div class="kpi"><span class="mut">ما نعرف صاحبها</span><b style="${unknown.length ? 'color:#b42318' : ''}">${unknown.length}</b></div>
@@ -1219,17 +1242,27 @@ async function viewRecon(){
 
   $('rcM').onchange = e => { rcMonth = e.target.value || rcMonth; render(); };
   $('rcB').onchange = e => { rcBank = e.target.value; render(); };
-  const doUp = btn => { const f = $('rcFile').files[0]; $('rcErr').textContent = ''; if(!f){ $('rcErr').textContent = 'اختر ملف الكشف أول'; return; }
+  const doUp = btn => { const files = [...$('rcFile').files]; $('rcErr').textContent = ''; if(!files.length){ $('rcErr').textContent = 'اختر ملف الكشف أول'; return; }
     run(btn, async () => { try{
-    $('rcErr').textContent = 'جارٍ قراءة ' + f.name + '…';
-    const parsed = await parseStatement(f); if(!parsed.length) throw new Error('ما لقيت حركات إيداع في الملف');
-    const dates = parsed.map(p => p.txn_date).sort(), {data: ex} = await sb.from('bank_lines').select('txn_date, amount, balance').eq('bank', rcBank).gte('txn_date', dates[0]).lte('txn_date', dates[dates.length - 1]);
-    const seen = new Set((ex || []).map(l => [l.txn_date, +l.amount, l.balance == null ? '' : +l.balance].join('|')));
-    const fresh = parsed.filter(p => !seen.has([p.txn_date, +p.amount, p.balance == null ? '' : +p.balance].join('|')));
-    const rowsIns = fresh.map(p => ({...p, bank: rcBank, hash: [rcBank, p.txn_date, p.amount, p.balance].join('|'), created_by: me.id}));
+    const parsed = [], bad = [];
+    for(const f of files){ $('rcErr').textContent = 'جارٍ قراءة ' + f.name + '…';
+      try{ parsed.push(...await parseStatement(f)); } catch(e){ if(files.length === 1) throw e; bad.push(f.name); } }
+    if(!parsed.length) throw new Error('ما لقيت حركات إيداع في ' + (files.length > 1 ? 'الملفات' : 'الملف'));
+    const dates = parsed.map(p => p.txn_date).sort(), {data: ex} = await sb.from('bank_lines').select('txn_date, amount, balance, sender_key, hash').eq('bank', rcBank).gte('txn_date', dates[0]).lte('txn_date', dates[dates.length - 1]);
+    const hashOf = p => p.ref ? [rcBank, p.txn_date, p.amount, 'ref:' + p.ref].join('|') : [rcBank, p.txn_date, p.amount, p.balance].join('|');
+    const seen = new Set((ex || []).filter(l => l.balance != null).map(l => [l.txn_date, +l.amount, +l.balance].join('|')));
+    const hashes = new Set((ex || []).map(l => l.hash));
+    const rcpt = (ex || []).filter(l => l.balance == null).map(l => [l.txn_date, +l.amount, l.sender_key || ''].join('|'));
+    const fresh = parsed.filter(p => { if(hashes.has(hashOf(p))) return false;
+      if(p.balance == null) return !(ex || []).some(l => l.balance != null && l.txn_date === p.txn_date && +l.amount === +p.amount && (!p.sender_key || l.sender_key === p.sender_key));
+      if(seen.has([p.txn_date, +p.amount, +p.balance].join('|'))) return false;
+      const k = [p.txn_date, +p.amount, p.sender_key || ''].join('|'), i = rcpt.indexOf(k); if(i >= 0){ rcpt.splice(i, 1); return false; } // نفس الحوالة مرفوعة كإشعار قبل
+      return true; });
+    const rowsIns = fresh.map(({ref, ...p}) => ({...p, bank: rcBank, hash: hashOf({ref, ...p}), created_by: me.id}));
+    if(bad.length) toast('ما انقرأ: ' + bad.join('، '));
     const {data: ins, error} = rowsIns.length ? await sb.from('bank_lines').upsert(rowsIns, {onConflict: 'hash', ignoreDuplicates: true}).select('id') : {data: []}; if(error) throw error;
     const ps = [...new Set(parsed.map(p => p.period.slice(0, 7)))].sort();
-    toast(`انقرأت ${parsed.length} حركة، الجديد منها ${(ins || []).length}${ps.length > 1 ? ' · الشهور: ' + ps.map(p => monthTxt(p + '-01')).join('، ') : ''}`);
+    toast(`انقرأت ${parsed.length} حركة، الجديد منها ${(ins || []).length}${ps.length > 1 ? ' · الشهور: ' + ps.map(p => monthTxt(p + '-01')).join('، ') : ''}`); $('rcErr').textContent = '';
     if(!ps.includes(rcMonth)) rcMonth = ps[ps.length - 1]; render();
     } catch(e){ $('rcErr').textContent = 'ما انرفع: ' + errMsg(e); throw e; } }); };
   $('rcF').onsubmit = ev => { ev.preventDefault(); doUp(ev.submitter); };
