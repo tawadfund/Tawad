@@ -1,0 +1,109 @@
+-- =====================================================================
+-- صندوق تواد — استقبال كشوفات البنك تلقائياً من الإيميل (4 ديسمبر 2026)
+-- شغّله مرة وحدة: Supabase ← SQL Editor ← New query ← Run
+-- =====================================================================
+begin;
+
+-- سجل الكشوفات اللي وصلت بالإيميل
+create table if not exists public.statement_inbox (
+  id            bigint generated always as identity primary key,
+  msg_id        text not null,
+  file_name     text not null,
+  subject       text,
+  bank          text not null,
+  status        text not null default 'received' check (status in ('received', 'done', 'failed')),
+  file_path     text,
+  lines_total   int,
+  lines_new     int,
+  auto_approved int,
+  waiting       int,
+  details       jsonb,
+  error         text,
+  received_at   timestamptz not null default now(),
+  processed_at  timestamptz,
+  unique (msg_id, file_name)
+);
+alter table public.statement_inbox enable row level security;
+drop policy if exists statement_inbox_read on public.statement_inbox;
+create policy statement_inbox_read on public.statement_inbox for select using (public.is_admin());
+-- الكتابة من دالة ingest بس (service role)، ما فيه سياسة كتابة للمتصفح
+
+-- مخزن خاص لنسخ الكشوفات (مو عام)
+insert into storage.buckets (id, name, public) values ('statements', 'statements', false)
+  on conflict (id) do update set public = false;
+drop policy if exists statements_admin_read on storage.objects;
+create policy statements_admin_read on storage.objects for select
+  using (bucket_id = 'statements' and public.is_admin());
+
+-- الحركات اللي يسجلها النظام تلقائياً ما لها «مُدخل»
+do $$ begin
+  begin alter table public.bank_lines   alter column created_by drop not null; exception when others then null; end;
+  begin alter table public.transactions alter column created_by drop not null; exception when others then null; end;
+  begin alter table public.sender_map   alter column created_by drop not null; exception when others then null; end;
+end $$;
+
+-- =====================================================================
+-- تقسيم المبلغ بين الاشتراك والقسط (قاعدة وحدة للمنصة كلها)
+--   1) الاشتراك أول: 250 لهالشهر، وإذا عليه متأخرات اشتراك تتسكّر قبل
+--   2) الباقي قسط على القرض
+--   3) ما عنده قرض ولا طلب قرض قائم: الباقي اشتراك مقدم
+-- =====================================================================
+create or replace function public.tw_split(p_member bigint, p_period date, p_amount numeric)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare d date := date_trunc('month', p_period)::date; v_exp numeric; v_subs numeric; v_rec numeric; v_need numeric;
+        s numeric; i numeric; v_loan boolean; v_open boolean;
+begin
+  if coalesce(p_amount, 0) <= 0 then return jsonb_build_object('s', 0, 'i', 0); end if;
+  v_exp := greatest(0, (extract(year from d)::int - 2012) * 12 + extract(month from d)::int - 11) * 250;
+  select coalesce(sum(amount), 0) into v_subs from transactions where member_id = p_member and kind = 'subscription' and period <= d;
+  select coalesce(sum(amount), 0) into v_rec  from transactions where member_id = p_member and kind = 'subscription' and date_trunc('month', period) = d;
+  v_need := greatest(0, 250 - v_rec, v_exp - v_subs);
+  s := least(p_amount, v_need); i := round(p_amount - s, 2);
+  v_loan := exists (select 1 from loans where member_id = p_member and status = 'disbursed');
+  v_open := exists (select 1 from loans where member_id = p_member and status in ('queued','approved','docs_uploaded','verified','ready'));
+  if i > 0 and not v_loan and not v_open then s := s + i; i := 0; end if;
+  return jsonb_build_object('s', round(s, 2), 'i', i, 'arrears', greatest(0, (v_exp - 250) - (v_subs - v_rec)), 'loan', v_loan, 'open', v_open);
+end $$;
+
+-- العضو يشوف تقسيم مبلغه قبل ما يعتمد
+create or replace function public.tw_claim_split(p_period date, p_amount numeric)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare mid bigint := public.my_member_id();
+begin
+  if mid is null then raise exception 'غير مصرح'; end if;
+  return public.tw_split(mid, p_period, p_amount);
+end $$;
+grant execute on function public.tw_claim_split(date, numeric) to authenticated;
+revoke execute on function public.tw_split(bigint, date, numeric) from public, anon, authenticated;
+grant execute on function public.tw_split(bigint, date, numeric) to service_role;
+
+-- مطالبة العضو: لازم إشعار مرفق، والتقسيم يحسبه السيرفر (ما يعتمد على الأرقام اللي جاية من المتصفح)
+alter table public.transfer_claims add column if not exists receipt_amount numeric;
+create unique index if not exists transfer_claims_ref_uq on public.transfer_claims (ref) where ref is not null and status <> 'rejected';
+
+create or replace function public.tw_claim_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare sp jsonb; amt numeric;
+begin
+  if auth.uid() is null or public.tw_admin_member() is not null then return new; end if;  -- السيرفر أو الإشراف
+  if new.member_id is distinct from public.my_member_id() then raise exception 'غير مصرح'; end if;
+  if coalesce(new.receipt_path, '') = '' or new.receipt_path not like new.member_id || '/receipts/%' then
+    raise exception 'ارفع إشعار التحويل من البنك (PDF)'; end if;
+  amt := coalesce(new.receipt_amount, coalesce(new.sub_amount, 0) + coalesce(new.inst_amount, 0));
+  if amt <= 0 then raise exception 'ما قدرنا نقرأ مبلغ الإشعار'; end if;
+  sp := public.tw_split(new.member_id, new.period, amt);
+  new.receipt_amount := amt;
+  new.sub_amount := (sp ->> 's')::numeric;
+  new.inst_amount := (sp ->> 'i')::numeric;
+  new.status := 'pending';
+  return new;
+end $$;
+drop trigger if exists trg_claim_guard on public.transfer_claims;
+create trigger trg_claim_guard before insert on public.transfer_claims
+for each row execute function public.tw_claim_guard();
+
+commit;
+
+-- للتأكد (لازم يطلع صف واحد):
+-- select id, public from storage.buckets where id = 'statements';
+    
