@@ -181,6 +181,13 @@ const mLink = (id, name) => me && me.is_admin && id ? `<a href="#member-${id}">$
 const feeDueOf = m => +(m && m.fee_due) || 0;   // رسوم القروض بأثر رجعي: 1 بالألف من كل قرض سابق
 const OPEN_NOTE = 'رصيد افتتاحي';
 const ibanOk = v => { const s = String(v || '').replace(/\s/g, '').toUpperCase(); if(!/^SA\d{22}$/.test(s)) return false; const t = s.slice(4) + s.slice(0, 4); let r = 0; for(const c of t){ const d = isNaN(c) ? String(c.charCodeAt(0) - 55) : c; for(const x of d) r = (r * 10 + +x) % 97; } return r === 1; };
+// مدة السداد حسب إجمالي القرض: إلى 25,000 سنة، إلى 50,000 سنتين، فوقها 3 سنوات. القسط يتقرب لفوق لأقرب 10 ريال، وآخر قسط ياخذ الباقي
+const termMax = t => t <= 25000 ? 12 : t <= 50000 ? 24 : 36;
+const termOf = t => { const n = termMax(t); return {n, inst: Math.ceil(t / n / 10) * 10}; };
+const termTxt = (t, inst) => { const max = termMax(t), n = inst > 0 ? Math.ceil(t / inst) : 0, last = n ? Math.round((t - inst * (n - 1)) * 100) / 100 : 0;
+  return `الإجمالي <b>${fmt(t)}</b> · ${n} قسط${n > 1 ? ` (آخر قسط ${fmt(last)})` : ''} · أعلى مدة لهالمبلغ <b>${max} شهر</b>` + (n > max ? ' <span class="chip bad">المدة أطول من المسموح، زِد القسط</span>' : ''); };
+window.twTerm = (f, keepInst) => { const t = (+f.prev.dataset.amt || 0) + (+f.prev.value || 0); if(!keepInst) f.inst.value = termOf(t).inst;
+  const box = f.querySelector('[data-term]'); if(box) box.innerHTML = termTxt(t, +f.inst.value); };
 const feeOf = a => Math.round((+a || 0) * FEE_RATE * 100) / 100;
 let myAvail = 0;
 // ---------- المستندات: الاتفاقيات والحوالات المجدولة وإشعارات الحوالة (حالي / سابق) ----------
@@ -490,7 +497,10 @@ async function memberPage(m, self){
   const active = (loans||[]).find(l => l.status==='disbursed');
   const bal = active ? active.total - paidOf(active.id) : 0;
   const open = (loans||[]).find(l => OPEN.includes(l.status));
-  const limit = Math.min(subs * LOAN_MULT, LOAN_CAP), avail = Math.max(0, limit - bal); if(self) myAvail = avail;
+  const limit = Math.min(subs * LOAN_MULT, LOAN_CAP);
+  // الاستحقاق من السيرفر: 5 أضعاف − متأخرات الاشتراك من شهر الانضمام − المتبقي، وشروط القرض الحالي
+  const {data: el} = await sb.rpc('tw_loan_eligibility', {p_member: m.id});
+  const arr = el ? +el.arrears : 0, avail = el ? +el.avail : Math.max(0, limit - bal), why = el ? (el.why || []) : []; if(self) myAvail = avail;
   const my = self ? 'ي' : '';
   let h = self ? '' : `<p><a href="#members">← الأعضاء</a></p><div class="card"><div class="row sp"><h2 style="margin:0">${esc(m.full_name)}</h2><span class="chip">${m.member_no ?? ''}${m.bank ? ' · ' + BANKS[m.bank] : ''}${m.status && m.status !== 'active' ? ' · ' + ({withdrawn:'منسحب', deceased:'متوفى', suspended:'موقوف / قانوني'}[m.status] || m.status) : ''}</span></div><p class="mut" style="margin:8px 0 0;font-size:13px">الدخول: ${m.user_id ? 'مفعّل' : 'ما سجّل لين الحين'}${m.email ? ' · الإيميل: <bdi dir="ltr">' + esc(m.email) + '</bdi>' : ' · <b style="color:#b42318">ما له إيميل، ما يقدر يدخل</b>'}</p></div>`;
   h += `<div class="kpis">
@@ -498,6 +508,8 @@ async function memberPage(m, self){
     <div class="kpi key"><span class="mut">الحد الائتماني (${LOAN_MULT} أضعاف المدفوع، حده الأعلى ${fmt(LOAN_CAP)})</span><b>${fmt(limit)}</b></div>
     <div class="kpi"><span class="mut">رصيد القرض الحالي</span><b>${fmt(bal)}</b></div>
     <div class="kpi"><span class="mut">المتاح ${self ? 'لي' : 'له'}</span><b>${fmt(avail)}</b></div></div>`;
+  if(arr > 0.01) h += `<div class="rules">المتاح = الحد الائتماني <b>${fmt(limit)}</b> − متأخرات اشتراك من شهر الانضمام <b>${fmt(arr)}</b> (${Math.ceil(arr / SUB)} شهر)${bal > 0 ? ` − رصيد القرض الحالي <b>${fmt(bal)}</b>` : ''} = <b>${fmt(avail)}</b></div>`;
+  if(why.length && (!m.status || m.status === 'active')) h += `<div class="rules" style="border:1px solid #efc9c6"><b>${self ? 'ما تقدر تطلب قرض الحين' : 'ما يستحق قرض الحين'}:</b><ul>${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>`;
   const feeTx = (tx||[]).filter(t => t.kind==='fee' && !t.loan_id);
   const fromSubs = feeTx.filter(t => (t.note || '').startsWith(FEE_FROM_SUBS)).reduce((s,t) => s + +t.amount, 0);
   const myFee = feeTx.reduce((s,t) => s + +t.amount, 0), myDue = feeDueOf(m);
@@ -505,7 +517,7 @@ async function memberPage(m, self){
   const expSubs = expectedSubs(nowYM()), diff = subs - expSubs;
   if(!m.status || m.status === 'active') h += `<div class="rules">الاشتراكات حتى ${monthTxt(nowYM() + '-01')}: المتوقع <b>${fmt(expSubs)}</b> · المدفوع <b>${fmt(subs)}</b> ${Math.abs(diff) < 0.01 ? '<span class="chip">منتظم</span>' : diff > 0 ? `<span class="chip">مقدم ${fmt(diff)}</span>` : `<span class="chip bad">متعثر ${fmt(-diff)}</span>`}</div>`;
   if(self) h += await claimCard(m, active);
-  if(self) h += open ? await openLoanCard(open, (q||[])[0]) : requestCard();
+  if(self) h += open ? await openLoanCard(open, (q||[])[0]) : (why.length || avail < 1000) ? `<div class="card"><h2>طلب قرض</h2><p>${why.length ? 'ما تقدر تطلب قرض الحين للأسباب اللي فوق.' : 'المتاح لك أقل من 1,000 ريال، فما تقدر تطلب قرض الحين.'}</p></div>` : requestCard();
   else if(open) h += `<div class="card highlight">عنده طلب قرض قيد الإجراء: <a href="#loan-${open.id}">${fmt(open.amount)} ريال — ${ST[open.status]}</a></div>`;
   if((hist||[]).length){ const tot = hist.reduce((s,x) => s + +x.amount, 0);
     h += `<div class="card"><h2>سجل القروض ورسومها</h2><p class="mut">الرسوم = 1 بالألف من كل قرض.</p><table class="stack"><thead><tr><th>الشهر</th><th class="n">مبلغ القرض</th><th class="n">الرسوم</th></tr></thead><tbody>${hist.map(x => `<tr><td>${monthTxt(x.loan_date)}</td><td class="n">${fmt(x.amount)}</td><td class="n">${fmt(Math.round(x.amount) / 1000)}</td></tr>`).join('')}<tr><td><b>المجموع (${hist.length})</b></td><td class="n"><b>${fmt(tot)}</b></td><td class="n"><b>${fmt(Math.round(tot / 10) / 100)}</b></td></tr></tbody></table></div>`; }
@@ -543,6 +555,7 @@ async function memberPage(m, self){
 const RULES = `<div class="rules"><b>آلية ترتيب الصرف</b> — تُصرف القروض حسب الأولوية التالية، ولا تتغير لأي اعتبار:
 <ol><li>من لم يسبق له الاقتراض من الصندوق.</li><li>الأقل عدداً في القروض المصروفة له سابقاً.</li><li>من ليس عليه قرض قائم.</li><li>الأكثر انتظاماً في سداد قروضه السابقة.</li><li>الأسبق في تقديم الطلب.</li></ol>
 إذا لم تكفِ السيولة لصاحب الدور فلا يُتجاوز إلى من بعده، ويُخيَّر صاحب الدور بين صرف المتاح الآن واستكمال الباقي لاحقاً، أو الانتظار حتى يكتمل مبلغه.</div>
+<div class="rules"><b>شروط الاستحقاق</b><ul><li>المتاح = 5 أضعاف اشتراكاتك المدفوعة (حده الأعلى 100,000)، ناقص أي اشتراك متأخر من شهر انضمامك، وناقص المتبقي من قرضك الحالي.</li><li>إذا عليك قرض حالي: لازم تكون سددت نصه على الأقل، ومنتظم في أقساطه. والقرض الإضافي مرة وحدة على القرض.</li></ul></div>
 <div class="rules"><b>شروط الصرف</b><ul><li>توقيع اتفاقية القرض الحسن ورفعها في المكان المخصص.</li><li>جدولة السداد مع البنك (حوالة مجدولة) بنفس مبالغ وتواريخ الأقساط، ورفع صورتها.</li><li>الالتزام بعدم تغيير الحوالة المجدولة أو إلغائها.</li></ul></div>`;
 function requestCard(){
   return `<div class="card"><h2>طلب قرض</h2>${RULES}
@@ -673,11 +686,13 @@ async function viewRequests(){
   const nd = new Date(new Date().getFullYear(), new Date().getMonth()+1, 1); const next = `${nd.getFullYear()}-${String(nd.getMonth()+1).padStart(2,'0')}`;
   $('view').querySelectorAll('[data-approve]').forEach(b => b.onclick = () => dialog('اعتماد وجدولة',
     `<p class="mut">طلب ${fmt(b.dataset.amt)} ريال. عدّل المتبقي من القرض السابق إذا لزم.</p>
-     <label>المتبقي من القرض السابق<input name="prev" type="number" min="0" value="${+b.dataset.bal || 0}"></label>
-     <label>القسط الشهري<input name="inst" type="number" min="1" value="2500" required></label>
+     <label>المتبقي من القرض السابق<input name="prev" type="number" min="0" value="${+b.dataset.bal || 0}" data-amt="${+b.dataset.amt}" oninput="twTerm(this.form)"></label>
+     <label>القسط الشهري<input name="inst" type="number" min="1" value="${termOf(+b.dataset.amt + (+b.dataset.bal || 0)).inst}" required oninput="twTerm(this.form, true)"></label>
+     <p class="rules" data-term style="margin-top:0">${termTxt(+b.dataset.amt + (+b.dataset.bal || 0), termOf(+b.dataset.amt + (+b.dataset.bal || 0)).inst)}</p>
      <label>شهر أول قسط<input name="first" type="month" value="${next}" required></label>
      <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" name="fee" value="1" style="width:22px;min-height:22px;margin:0"> تفعيل الرسوم — ${fmt(feeOf(b.dataset.amt))} ريال (1 بالألف من ${fmt(b.dataset.amt)})</label>`,
-    async d => { const {error} = await sb.rpc('admin_approve', {p_loan: +b.dataset.approve, p_installment: +d.get('inst'), p_first_due: d.get('first') + '-01', p_prev_balance: +d.get('prev') || 0}); if(error) throw error;
+    async d => { { const t = +b.dataset.amt + (+d.get('prev') || 0); if(Math.ceil(t / +d.get('inst')) > termMax(t)) throw new Error(`أعلى مدة لقرض إجماليه ${fmt(t)} هي ${termMax(t)} شهر، فأقل قسط ${fmt(termOf(t).inst)}`); }
+      const {error} = await sb.rpc('admin_approve', {p_loan: +b.dataset.approve, p_installment: +d.get('inst'), p_first_due: d.get('first') + '-01', p_prev_balance: +d.get('prev') || 0}); if(error) throw error;
       const {error: e2} = await sb.rpc('admin_set_fee', {p_loan: +b.dataset.approve, p_enabled: d.get('fee') === '1'}); if(e2) throw e2;
       toast(d.get('fee') === '1' ? 'تم الاعتماد مع رسوم ' + fmt(feeOf(b.dataset.amt)) + ' ريال' : 'تم الاعتماد بدون رسوم'); render(); }));
   $('view').querySelectorAll('[data-reject]').forEach(b => b.onclick = () => dialog('رفض الطلب', '<label>السبب<input name="r" required></label>',
@@ -1094,6 +1109,9 @@ async function parsePdfStatement(file){
   const rz = pdfRiyad(items);
   if(rz.rows.length) return rz.rows.filter(r => r.credit && r.amt > 0).map(r => { const [dd, mm, yy] = r.date.split('/'), ymd = `${yy}-${mm}-${dd}`;
     return {txn_date: ymd, kind: r.type, description: r.lines.join(' · '), amount: Math.round(r.amt*100)/100, balance: r.bal, sender_key: riyadKey(r.lines, rz.own), period: periodOf(ymd) + '-01', _bank: 'riyad'}; });
+  const bf = pdfBSF(items);
+  if(bf.rows.length) return bf.rows.filter(r => r.credit && r.amt > 0).map(r => { const [dd, mm, yy] = r.date.split('/'), ymd = `${yy}-${mm}-${dd}`;
+    return {txn_date: ymd, kind: r.type, description: r.lines.join(' · '), amount: Math.round(r.amt*100)/100, balance: r.bal, sender_key: null, period: periodOf(ymd) + '-01', _bank: 'fransi'}; });
   let {own, rows} = pdfRows(items);
   if(!rows.length) ({own, rows} = pdfHistory(items));
   if(!rows.length){ const rc = pdfReceipt(items); if(rc) return [rc];
@@ -1127,6 +1145,35 @@ function pdfRows(items){
   return {own, rows};
 }
 // كشف حساب بنك الرياض: أعمدة هجري · ميلادي · تفاصيل الحركة · مدين · دائن · الرصيد
+// كشف البنك السعودي الفرنسي (أرقام عربية، والعناوين: الرصيد / دائن / الوصف / تاريخ العملية). ما فيه بيانات المحوّل، فالربط يكون بإشعار العضو أو يدوي
+function pdfBSF(items){
+  const A = s => s.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g, '.').replace(/٬/g, ',');
+  if(!items.some(i => /الفرنسي/.test(i.s)) || !items.some(i => i.s === 'دائن')) return {rows: []};
+  const isNum = s => /^-?[\d,]+\.\d{2}$/.test(s), num = s => +s.replace(/,/g, '');
+  const dateOf = s => { let m = s.match(/^(\d{2})-(\d{2})-(\d{4})$/); if(m) return `${m[1]}/${m[2]}/${m[3]}`; m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${m[3]}/${m[2]}/${m[1]}` : null; };
+  const all = items.map(i => ({...i, s: A(i.s)})), rows = []; let prev = null;
+  for(const p of [...new Set(all.map(i => i.p))]){
+    const P = all.filter(i => i.p === p), hb = P.find(i => i.s === 'الرصيد'), hc = P.find(i => i.s === 'دائن'), hd = P.find(i => i.s === 'الوصف'), ht = P.filter(i => i.s === 'العملية').sort((a, b) => b.x - a.x)[0];
+    if(!hb || !hc || !hd || !ht) continue;
+    const anchors = P.filter(i => i.y < hb.y - 2 && i.x >= ht.x - 25 && dateOf(i.s)).sort((a, b) => b.y - a.y);
+    anchors.forEach((d, k) => {
+      const same = P.filter(i => Math.abs(i.y - d.y) <= 3 && i.x < hd.x - 60 && isNum(i.s)).sort((a, b) => a.x - b.x);
+      if(!same.length) return;
+      const bal = num(same[0].s);
+      if(same.length < 2){ prev = bal; return; }                         // رصيد افتتاحي أو منقول
+      const amt = num(same[1].s), next = anchors[k + 1];
+      const lo = Math.max(next ? next.y + 3 : -1e9, d.y - 40);
+      const lines = P.filter(i => i.y > lo && i.y <= d.y + 3 && i.x > same[same.length - 1].x + 30 && i.x < ht.x - 40 && !dateOf(i.s) && !isNum(i.s)).sort((a, b) => b.y - a.y || b.x - a.x).map(i => i.s);
+      let credit;
+      if(prev != null && Math.abs(prev + amt - bal) < 0.01) credit = true;
+      else if(prev != null && Math.abs(prev - amt - bal) < 0.01) credit = false;
+      else credit = same[1].x < hc.x + 50;
+      prev = bal;
+      rows.push({date: dateOf(d.s), type: credit ? 'إيداع' : 'سحب', lines, amt, bal, credit});
+    });
+  }
+  return {own: '', rows};
+}
 function pdfRiyad(items){
   const isG = s => /^\d{4}-\d{2}-\d{2}$/.test(s), isNum = s => /^-?[\d,]+\.\d{2,3}$/.test(s), num = s => +s.replace(/,/g, '');
   if(!items.some(i => i.s === 'Gregorian') || !items.some(i => i.s === 'TransactionDetail')) return {own: '', rows: []};
