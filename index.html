@@ -72,6 +72,24 @@ tr.grp th{background:var(--g2);color:var(--g);font-weight:700;font-size:14px;pad
 .halves{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}
 .sched{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.3}.sched th,.sched td{border:1px solid #000;padding:1.5px 5px;text-align:center;color:#000;font-size:inherit}.sched th{background:#f0f0f0;font-weight:700}
 .signs{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:auto;padding-top:8px}.signs .dots{border-bottom:2px dotted #000;height:22px}.signs .s{position:relative;height:70px}.signs .s img{position:absolute;top:-16px;right:60px;max-height:100px;max-width:200px}
+.seg{display:inline-flex;gap:4px;flex-wrap:wrap}.seg button{padding:6px 12px;border-radius:99px;min-height:0;font-size:14px}.seg button.on{background:var(--g);border-color:var(--g);color:#fff}
+.chg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin-top:10px}
+.chf{margin:0;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff;break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.chf figcaption{font-weight:700;font-size:14px;margin-bottom:6px}
+.chd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.chd svg{width:140px;height:140px;flex:none}
+.chc1{font-size:11px;fill:#5d6a61}.chc2{font-size:16px;font-weight:700;fill:#14201a}
+.chl{list-style:none;margin:0;padding:0;flex:1;min-width:150px;font-size:13px}.chl li{display:flex;align-items:center;gap:6px;padding:2px 0}.chl span{flex:1}.chl em{font-style:normal;color:#5d6a61;min-width:34px;text-align:end}
+.chl i,.chlg i{width:10px;height:10px;border-radius:3px;flex:none;display:inline-block}
+.chr{display:grid;grid-template-columns:104px 1fr auto;align-items:center;gap:8px;margin:7px 0;font-size:13px}.chr b{white-space:nowrap}
+.cht{display:flex;gap:2px;height:16px;background:#f0f2ee;border-radius:4px;overflow:hidden}.cht i{display:block;height:100%;flex:none}.cht i:last-child{border-radius:4px 0 0 4px}
+.chlg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:#5d6a61;margin-top:4px}.chlg span{display:inline-flex;align-items:center;gap:5px}
+.chft{font-size:12px;color:#5d6a61;margin:6px 0 0}
+.chs{width:100%;height:auto;display:block;direction:ltr}.chs text{font-family:inherit}
+.chgl{stroke:#e1e5df;stroke-width:1}.chgl.b{stroke:#9aa39c}.chax{font-size:9px;fill:#5d6a61}.chvl{font-size:8.5px;fill:#14201a}
+.chtb{margin-top:6px;font-size:12px}.chtb summary{cursor:pointer;color:var(--g)}.chtb table{width:100%;border-collapse:collapse;margin-top:4px}.chtb td,.chtb th{padding:2px 6px;border-bottom:1px solid var(--line);text-align:start}.chtb .n{text-align:end;white-space:nowrap}
+.chk{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}.chk div{border:1px solid var(--line);border-radius:12px;padding:8px 10px}.chk span{display:block;font-size:12px;color:#5d6a61}.chk b{font-size:18px;white-space:nowrap}
+.pgs{transform-origin:top right;width:794px}.page.chp{margin-top:12px}.page.chp h3{font-size:16px;margin:10px 0 2px;border-bottom:2px solid #000}.page.chp .chg{grid-template-columns:1fr 1fr}
+@media print{.pgs{transform:none!important;width:auto}.page.chp{margin-top:0;break-before:page}}
 @media print{.page.flow{min-height:0}.page.st tr{break-inside:avoid}.page.st thead{display:table-header-group}body{background:#fff;padding:0}body>*:not(#agree){display:none!important}#agree{position:static;background:#fff;padding:0;overflow:visible}#agree .bar{display:none}.page{transform:none!important;margin:0}.pgw{width:auto!important;height:auto!important;overflow:visible}@page{size:A4;margin:0}}
 .pwwrap{position:relative;display:block}.pwwrap input{padding-inline-start:48px}.eye{position:absolute;inset-inline-start:4px;top:50%;transform:translateY(-50%);border:0;background:none;font-size:20px;padding:6px 10px;opacity:.45;cursor:pointer;min-height:0}.eye.on{opacity:1}
 .wa{display:inline-flex;align-items:center;gap:8px;background:#25d366;color:#fff;border-radius:10px;padding:10px 16px;text-decoration:none;font-weight:600;margin:4px 0 0 8px}
@@ -886,7 +904,7 @@ async function reportData(M){
   const [{data: ms, error}, {data: tx, error: e2}, {data: loans}, {data: fm}, {data: led}] = await Promise.all([
     sb.from('members').select('id, member_no, full_name, bank, status, is_admin, admin_banks, fee_due'),
     sb.from('transactions').select('member_id, period, kind, amount, loan_id, note'),
-    sb.from('loans').select('id, member_id, amount, total, installment, first_due, status, fee, fee_enabled, disbursed_at, note'),
+    sb.from('loans').select('id, member_id, amount, total, prev_balance, installment, first_due, status, fee, fee_enabled, disbursed_at, created_at, note'),
     sb.from('fund_months').select('*').order('period'),
     sb.from('fund_ledger').select('*').order('period')
   ]);
@@ -914,11 +932,14 @@ async function reportData(M){
   }
   // حالة القروض حتى نهاية الشهر
   const upto = x => ym(x.period) <= M;
-  const disb = loans.filter(l => l.status === 'disbursed' || l.status === 'closed');
-  let outstanding = 0, due = 0, late = 0, lateAmt = 0;
+  // القرض ينحسب من شهر صرفه، والقرض المسكّر اللي انتقل باقيه لقرض جديد ما ينحسب مرتين (نفس tw_month_report)
+  const firstM = ym(fm[0].period), dmon = l => ym(l.disbursed_at || l.created_at), live = s => s === 'disbursed' || s === 'closed';
+  const rollM = l => loans.filter(l2 => l2.member_id === l.member_id && l2.id > l.id && +l2.prev_balance > 0 && live(l2.status)).map(dmon).sort()[0] || firstM;
+  const disb = loans.filter(l => live(l.status) && dmon(l) <= M && !(l.status === 'closed' && rollM(l) <= M));
+  let outstanding = 0, due = 0, late = 0, lateAmt = 0, loansLive = 0;
   for(const l of disb){
     const paidAll = sum(tx.filter(x => x.loan_id === l.id && x.kind === 'installment' && upto(x)), x => x.amount);
-    const rem = (+l.total || 0) - paidAll; if(rem <= 0) continue; outstanding += rem;
+    const rem = (+l.total || 0) - paidAll; if(rem <= 0) continue; outstanding += rem; loansLive++;
     if(l.first_due && ym(l.first_due) <= M){
       const paidM = sum(tx.filter(x => x.loan_id === l.id && x.kind === 'installment' && ym(x.period) === M), x => x.amount);
       const d = Math.min(+l.installment || rem, rem + paidM); due++; if(paidM < d){ late++; lateAmt += d - paidM; }
@@ -934,7 +955,7 @@ async function reportData(M){
   const ledAll = (led||[]).filter(upto), ledIn = sum(ledAll.filter(x => x.kind === 'income'), x => x.amount), ledOut = sum(ledAll.filter(x => x.kind === 'expense'), x => x.amount);
   return {...cur, owners: bankOwners(ms), activeCount: active.length, subPaidCount: active.filter(m => subPaid.has(m.id)).length,
     outstanding, due, late, lateAmt, subLateCount: subLate.length, subLateAmt: sum(subLate, m => expectedSubs(M) - (subsBy[m.id] || 0)), feeLateCount: feeLate.length, feeLateAmt: sum(feeLate, m => feeDueOf(m) - (feeBy[m.id] || 0)),
-    feesIn, ledIn, ledOut, feesBalance: feesIn + ledIn - ledOut};
+    feesIn, ledIn, ledOut, feesBalance: feesIn + ledIn - ledOut, loansLive, subsTotal: sum(tx.filter(x => x.kind === 'subscription' && upto(x)), x => x.amount)};
 }
 function reportBody(r){
   const row = (a, b, strong) => `<tr><td>${a}</td><td class="n">${strong ? '<b>' : ''}${b}${strong ? '</b>' : ''}</td></tr>`;
@@ -970,21 +991,164 @@ async function viewReport(){
   $('view').innerHTML = `<div class="card"><div class="row sp"><h2 style="margin:0">التقرير الشهري — ${monthTxt(repMonth + '-01')}</h2>
     <div class="row"><input type="month" id="repM" value="${repMonth}" style="width:auto;margin:0"><button class="pri" id="repPdf">عرض كصفحة PDF</button><button type="button" id="repXl">Excel سنة ${repMonth.slice(0, 4)}</button></div></div>
     <p style="margin:6px 0 0">${pubTxt}</p>
-    ${r.extraNote ? `<p class="mut">${esc(r.extraNote)}</p>` : ''}${reportBody(r)}</div>`;
+    ${r.extraNote ? `<p class="mut">${esc(r.extraNote)}</p>` : ''}${reportBody(r)}</div>${chartsCard()}`;
   $('repM').onchange = e => { repMonth = e.target.value || repMonth; render(); };
   $('repXl').onclick = () => run($('repXl'), () => yearExcel(+repMonth.slice(0, 4)));
-  $('repPdf').onclick = () => reportPdf(r, repMonth);
+  $('repPdf').onclick = () => run($('repPdf'), () => reportPdf(r, repMonth, nowYM()));
+  chartsMount(r, repMonth, nowYM());
 }
-function reportPdf(r, M){
-  {
-    $('agree').innerHTML = `<div class="bar"><button class="pri" id="agPrint">طباعة / حفظ PDF</button><button id="agClose">إغلاق</button></div>
-    <div class="pgw" id="agW"><section class="page rep" id="agPage"><div class="frame"><img class="logo" src="/icon-192.png" alt="">
-      <div class="ttl">التقرير الشهري لصندوق تواد — ${monthTxt(M + '-01')}</div>${reportBody(r)}
-      <p class="mut" style="margin-top:auto;font-size:11px">صدر من منصة صندوق تواد بتاريخ ${new Date().toLocaleDateString('en-GB')}</p></div></section></div>`;
-    $('agree').classList.remove('hide');
-    const sc = Math.min(1, (innerWidth - 24) / 794); $('agPage').style.transform = `scale(${sc})`; $('agW').style.width = 794*sc + 'px'; $('agW').style.height = 1123*sc + 'px';
-    $('agPrint').onclick = () => window.print(); $('agClose').onclick = () => $('agree').classList.add('hide');
-  };
+async function reportPdf(r, M, cap){
+  const charts = await chartsPage(r, M, cap || M);
+  $('agree').innerHTML = `<div class="bar"><button class="pri" id="agPrint">طباعة / حفظ PDF</button><button id="agClose">إغلاق</button></div>
+  <div class="pgw" id="agW"><div class="pgs" id="agS"><section class="page rep" id="agPage"><div class="frame"><img class="logo" src="/icon-192.png" alt="">
+    <div class="ttl">التقرير الشهري لصندوق تواد — ${monthTxt(M + '-01')}</div>${reportBody(r)}
+    <p class="mut" style="margin-top:auto;font-size:11px">صدر من منصة صندوق تواد بتاريخ ${new Date().toLocaleDateString('en-GB')}</p></div></section>
+    <section class="page flow rep chp"><div class="ttl" style="font-size:19px">الرسوم البيانية — صندوق تواد</div>${charts}
+    <p class="mut" style="font-size:11px;margin-top:8px">المستحق للأعضاء = مجموع اشتراكاتهم من بداية الصندوق. الأصول = النقد في حسابات الصندوق + المتبقي من القروض عند الأعضاء.</p></section></div></div>`;
+  $('agree').classList.remove('hide');
+  const sc = Math.min(1, (innerWidth - 24) / 794), S = $('agS'); S.style.transform = `scale(${sc})`; $('agW').style.width = 794 * sc + 'px'; $('agW').style.height = S.offsetHeight * sc + 'px';
+  $('agPrint').onclick = () => window.print(); $('agClose').onclick = () => $('agree').classList.add('hide');
+}
+
+// ---------- الرسوم البيانية في التقرير: الشهر / السنة / عمر الصندوق ----------
+// ألوان ثابتة لكل بند في كل الرسوم: النقد أزرق، القروض برتقالي، الاشتراكات أخضر مزرق، الأقساط أصفر، الرسوم وردي، المصروفات بنفسجي
+const CH = {cash: '#257de0', loans: '#f47230', subs: '#00b894', inst: '#f2a600', fee: '#ee7fac', exp: '#6a4ce2', ok: '#1d7a3a', bad: '#b3261e'};
+const fK = v => { v = +v || 0; const a = Math.abs(v);
+  if(a >= 1e6) return (v / 1e6).toFixed(2).replace(/\.?0+$/, '') + ' مليون';
+  if(a >= 1e3) return fmt(Math.round(v / 1e3)) + ' ألف'; return fmt(Math.round(v)); };
+const r0 = v => Math.round(+v || 0);
+const pctT = (a, b) => b ? Math.round(a / b * 100) + '٪' : '';
+const chSum = segs => segs.reduce((s, x) => s + Math.max(0, +x.v || 0), 0);
+const chLegend = items => { const seen = new Set(), u = items.filter(x => !seen.has(x.t) && seen.add(x.t));
+  return u.length > 1 ? `<div class="chlg">${u.map(x => `<span><i style="background:${x.c}"></i>${x.t}</span>`).join('')}</div>` : ''; };
+
+// دائري (دونات) مع مفتاح فيه المبلغ والنسبة
+function chDonut(title, parts, center, unit = 'ريال'){
+  parts = parts.filter(p => +p.v > 0); const tot = chSum(parts); if(!tot) return '';
+  const R = 66, C = 2 * Math.PI * R, gap = parts.length > 1 ? 2 : 0; let off = 0;
+  const arcs = parts.map(p => { const L = +p.v / tot * C;
+    const s = `<circle r="${R}" cx="80" cy="80" fill="none" stroke="${p.c}" stroke-width="22" stroke-dasharray="${Math.max(0.5, L - gap)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 80 80)"><title>${p.t}: ${fmt(r0(p.v))} ${unit} (${pctT(p.v, tot)})</title></circle>`;
+    off += L; return s; }).join('');
+  return `<figure class="chf"><figcaption>${title}</figcaption><div class="chd">
+    <svg viewBox="0 0 160 160" role="img" aria-label="${title}">${arcs}<text x="80" y="74" text-anchor="middle" class="chc1">${center[0]}</text><text x="80" y="96" text-anchor="middle" class="chc2">${center[1]}</text></svg>
+    <ul class="chl">${parts.map(p => `<li><i style="background:${p.c}"></i><span>${p.t}</span><b>${fmt(r0(p.v))}</b><em>${pctT(p.v, tot)}</em></li>`).join('')}</ul></div></figure>`;
+}
+
+// أعمدة أفقية (كل صف ممكن يكون مكدّس) مع المجموع جنبه
+function chBars(title, rows, foot){
+  const max = Math.max(1, ...rows.map(r => chSum(r.segs)));
+  return `<figure class="chf"><figcaption>${title}</figcaption>${rows.map(r => { const segs = r.segs.filter(x => +x.v > 0);
+    return `<div class="chr"><span>${r.t}</span><div class="cht">${segs.map(x => `<i style="width:${(x.v / max * 100).toFixed(2)}%;background:${x.c}" title="${x.t}: ${fmt(r0(x.v))} ريال"></i>`).join('')}</div><b>${fmt(r0(chSum(segs)))}</b></div>`; }).join('')}
+    ${chLegend(rows.flatMap(r => r.segs.filter(x => +x.v > 0)))}${foot ? `<p class="chft">${foot}</p>` : ''}</figure>`;
+}
+
+// أعمدة رأسية: لكل فئة (شهر أو سنة) عمود أو أكثر، والعمود ممكن يكون مكدّس. أول فئة على اليمين.
+function chCols(title, cats, bars, opt = {}){
+  const W = 340, H = 196, pl = 4, pr = 46, pt = 14, pb = 24, n = cats.length;
+  const tots = bars.flat().map(chSum), raw = Math.max(1, ...tots), p10 = Math.pow(10, Math.floor(Math.log10(raw)) - 1);
+  const step = [1, 2, 2.5, 5, 10, 20, 25, 50, 100].map(k => k * p10).find(v => Math.ceil(raw / v) <= 4), nt = Math.ceil(raw / step), max = nt * step;
+  const y = v => pt + (H - pt - pb) * (1 - v / max), gw = (W - pl - pr) / n, nb = Math.max(...bars.map(b => b.length));
+  const bw = Math.min(28, (gw - 6) / nb), labels = opt.labels ?? (nb === 1 && n <= 10);
+  let g = '';
+  for(let k = 0; k <= nt; k++){ const v = step * k, yy = y(v).toFixed(1);
+    g += `<line x1="${pl}" x2="${W - pr}" y1="${yy}" y2="${yy}" class="chgl${k ? '' : ' b'}"/><text x="${W - pr + 4}" y="${+yy + 3.5}" class="chax">${k ? fK(v) : '0'}</text>`; }
+  bars.forEach((grp, i) => { const cx = W - pr - (i + 0.5) * gw;
+    grp.forEach((segs, j) => { const x = cx + nb * bw / 2 - (j + 1) * bw + 1, w = Math.max(2, bw - 2); let base = 0;
+      const live = segs.filter(s => +s.v > 0);
+      live.forEach((s, k) => { const top = base + +s.v, y1 = y(top), h = Math.max(0, y(base) - y1 - (k ? 2 : 0)), last = k === live.length - 1, r = last ? Math.min(4, w / 2, h) : 0;
+        g += `<path d="M${x},${(y1 + h).toFixed(1)}V${(y1 + r).toFixed(1)}q0,-${r} ${r},-${r}h${(w - 2 * r).toFixed(1)}q${r},0 ${r},${r}V${(y1 + h).toFixed(1)}z" fill="${s.c}"><title>${cats[i]} · ${s.t}: ${fmt(r0(s.v))} ${opt.unit || 'ريال'}</title></path>`;
+        base = top; });
+      if(labels && base > 0) g += `<text x="${x + w / 2}" y="${y(base) - 3}" text-anchor="middle" class="chvl">${fK(base)}</text>`; });
+    g += `<text x="${cx}" y="${H - 8}" text-anchor="middle" class="chax">${opt.short ? opt.short(cats[i]) : cats[i]}</text>`; });
+  const segsAll = bars.flat(2).filter(s => +s.v > 0);
+  const tbl = opt.table ? `<details class="chtb"${opt.open ? ' open' : ''}><summary>عرض الأرقام</summary><table><thead><tr><th></th>${opt.table.cols.map(c => `<th class="n">${c}</th>`).join('')}</tr></thead><tbody>${opt.table.rows.map(r => `<tr><td>${r[0]}</td>${r.slice(1).map(v => `<td class="n">${typeof v === 'number' ? fmt(r0(v)) : v}</td>`).join('')}</tr>`).join('')}</tbody></table></details>` : '';
+  return `<figure class="chf chw"><figcaption>${title}</figcaption><svg class="chs" viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}">${g}</svg>${chLegend(segsAll)}${opt.foot ? `<p class="chft">${opt.foot}</p>` : ''}${tbl}</figure>`;
+}
+
+// البيانات (تنحفظ عشان التبديل بين الشهر والسنة والعمر ما يعيد الطلب)
+const chCache = {};
+const chGet = (k, f) => chCache[k] ||= f().catch(e => { delete chCache[k]; throw e; });
+const chRep = M => chGet('r' + M, async () => { const {data, error} = await sb.rpc('tw_fund_report', {p_month: M + '-01'}); if(error) throw error; return data; });
+const chLifeData = M => chGet('l' + M, async () => { const {data, error} = await sb.rpc('tw_fund_life', {p_month: M + '-01'});
+  if(error) throw new Error(/function|schema cache/.test(error.message || '') ? 'الرسوم البيانية للسنة وعمر الصندوق تحتاج ملف tawad-report-charts.sql في Supabase' : errMsg(error)); return data; });
+const assetsOf = r => (+r.closing || 0) + (+r.outstanding || 0);
+const owedNote = (a, o) => { const d = r0(a - o); return d > 0 ? `الأصول أكثر من المستحق للأعضاء بـ ${fmt(d)} ريال.` : d < 0 ? `الأصول أقل من المستحق للأعضاء بـ ${fmt(-d)} ريال.` : 'الأصول تساوي المستحق للأعضاء.'; };
+const assetsRows = r => [{t: 'أصول الصندوق', segs: [{t: 'نقد في الحسابات', v: r.closing, c: CH.cash}, {t: 'قروض عند الأعضاء', v: r.outstanding, c: CH.loans}]},
+  {t: 'المستحق للأعضاء', segs: [{t: 'أرصدة اشتراكات الأعضاء', v: r.subsTotal, c: CH.subs}]}];
+
+function chMonth(r, M){
+  const cash = +r.closing || 0, loans = +r.outstanding || 0, has = r.subsTotal != null;
+  const fees = (+r.mfee || 0) + (+r.lfee || 0) + (+r.lin || 0);
+  return `<div class="chg">
+    ${chDonut('أين أموال الصندوق نهاية ' + monthTxt(M + '-01'), [{t: 'نقد في حسابات الصندوق', v: cash, c: CH.cash}, {t: 'قروض عند الأعضاء', v: loans, c: CH.loans}], ['إجمالي الأصول', fK(cash + loans)])}
+    ${has ? chBars('الأصول مقارنة بالمستحق للأعضاء', assetsRows(r), owedNote(cash + loans, +r.subsTotal) + ' المستحق للأعضاء = مجموع اشتراكاتهم من بداية الصندوق.') : ''}
+    ${chBars('حركة الشهر', [{t: 'الداخل', segs: [{t: 'اشتراكات', v: r.sub, c: CH.subs}, {t: 'أقساط قروض', v: r.inst, c: CH.inst}, {t: 'رسوم وإيرادات', v: fees, c: CH.fee}]},
+      {t: 'الخارج', segs: [{t: 'قروض صُرفت', v: r.out, c: CH.loans}, {t: 'مصروفات', v: r.lout, c: CH.exp}]}])}
+    ${+r.due ? chDonut('أقساط القروض المستحقة هذا الشهر', [{t: 'انسددت', v: r.due - r.late, c: CH.ok}, {t: 'متعثرة', v: r.late, c: CH.bad}], ['من ' + r.due + ' قسط', pctT(r.due - r.late, r.due) + ' انسدد'], 'قسط') : ''}
+  </div>`;
+}
+
+async function chYear(M, cap, open){
+  const life = await chLifeData(M <= cap ? M : cap), first = life.first || M, Y = M.slice(0, 4);
+  const from = `${Y}-01` < first ? first : `${Y}-01`, to = `${Y}-12` < cap ? `${Y}-12` : cap;
+  if(from > to) return `<p class="mut">ما فيه أشهر ${monthsTxtNote(first)} في سنة ${Y}.</p>`;
+  const months = monthsBetween(from, to), reps = await Promise.all(months.map(chRep));
+  const lab = months.map(m => MONTHS[+m.slice(5) - 1]), S = f => reps.reduce((a, r) => a + (+f(r) || 0), 0);
+  const fees = r => (+r.mfee || 0) + (+r.lfee || 0) + (+r.lin || 0);
+  const short = months.length > 6 ? (t => String(lab.indexOf(t) + +from.slice(5))) : null;
+  const flows = chCols(`الداخل والخارج شهر بشهر — ${Y}`, lab, reps.map(r => [
+      [{t: 'اشتراكات', v: r.sub, c: CH.subs}, {t: 'أقساط قروض', v: r.inst, c: CH.inst}, {t: 'رسوم وإيرادات', v: fees(r), c: CH.fee}],
+      [{t: 'قروض صُرفت', v: r.out, c: CH.loans}, {t: 'مصروفات', v: r.lout, c: CH.exp}]]),
+    {short, foot: 'العمود الأول لكل شهر: الداخل. الثاني: الخارج.', open,
+     table: {cols: ['الداخل', 'القروض المصروفة', 'المصروفات', 'الرصيد آخر الشهر'], rows: reps.map((r, i) => [lab[i], +r.sub + +r.inst + fees(r), +r.out, +r.lout, +r.closing])}});
+  const hasOwed = reps.every(r => r.subsTotal != null);
+  const bal = hasOwed ? chCols(`الأصول مقارنة بالمستحق للأعضاء نهاية كل شهر — ${Y}`, lab, reps.map(r => [
+      [{t: 'نقد في الحسابات', v: r.closing, c: CH.cash}, {t: 'قروض عند الأعضاء', v: r.outstanding, c: CH.loans}],
+      [{t: 'أرصدة اشتراكات الأعضاء (المستحق لهم)', v: r.subsTotal, c: CH.subs}]]),
+    {short, labels: false, foot: 'العمود الأول لكل شهر: الأصول. الثاني: المستحق للأعضاء.', open,
+     table: {cols: ['النقد', 'القروض عند الأعضاء', 'الأصول', 'المستحق للأعضاء'], rows: reps.map((r, i) => [lab[i], +r.closing, +r.outstanding, assetsOf(r), +r.subsTotal])}}) : '';
+  const inc = chDonut(`من وين جا دخل ${Y}`, [{t: 'اشتراكات', v: S(r => r.sub), c: CH.subs}, {t: 'أقساط قروض', v: S(r => r.inst), c: CH.inst}, {t: 'رسوم وإيرادات', v: S(fees), c: CH.fee}], ['مجموع الداخل', fK(S(r => +r.sub + +r.inst + fees(r)))]);
+  const tot = chBars(`مجموع ${Y} لين ${monthTxt(to + '-01')}`, [{t: 'الداخل', segs: [{t: 'اشتراكات', v: S(r => r.sub), c: CH.subs}, {t: 'أقساط قروض', v: S(r => r.inst), c: CH.inst}, {t: 'رسوم وإيرادات', v: S(fees), c: CH.fee}]},
+    {t: 'الخارج', segs: [{t: 'قروض صُرفت', v: S(r => r.out), c: CH.loans}, {t: 'مصروفات', v: S(r => r.lout), c: CH.exp}]}]);
+  const note = from > `${Y}-01` ? `<p class="chft">أرقام المنصة شهر بشهر تبدأ من ${monthTxt(first + '-01')}. قبلها الأرقام مجمّعة في الرصيد الافتتاحي.</p>` : '';
+  return `${note}<div class="chg">${flows}${bal}${inc}${tot}</div>`;
+}
+const monthsTxtNote = first => 'على المنصة (تبدأ من ' + monthTxt(first + '-01') + ')';
+
+async function chLife(r, M, open){
+  const L = await chLifeData(M), ys = L.years || [], since = monthTxt(L.start + '-01');
+  const best = ys.reduce((a, y) => +y.s > +(a?.s || 0) ? y : a, null);
+  const kp = `<div class="chk"><div><span>قروض انصرفت من ${since}</span><b>${fmt(L.n)} قرض</b></div><div><span>مجموعها</span><b>${fK(L.s)}</b></div>
+    <div><span>متوسط القرض</span><b>${L.n ? fmt(r0(L.s / L.n)) : 0}</b></div>${best ? `<div><span>أكثر سنة</span><b>${best.y}</b></div>` : ''}</div>`;
+  const yearsCh = chCols(`القروض المصروفة سنة بسنة من ${since}`, ys.map(y => String(y.y)), ys.map(y => [[{t: `${y.n} قرض`, v: y.s, c: CH.loans}]]),
+    {labels: false, short: t => t.slice(2), open, foot: `السنوات بآخر رقمين (${ys[0]?.y ?? ''} = ${String(ys[0]?.y ?? '').slice(2)}). ${ys.length && +ys[ys.length - 1].y === +M.slice(0, 4) ? 'سنة ' + M.slice(0, 4) + ' لين ' + monthTxt(M + '-01') + '.' : ''}`,
+     table: {cols: ['عدد القروض', 'المجموع'], rows: ys.map(y => [y.y, fmt(y.n), +y.s])}});
+  const turn = r.subsTotal != null ? chBars('كم مرة دار رأس المال', [{t: 'قروض انصرفت من البداية', segs: [{t: 'قروض انصرفت', v: L.s, c: CH.loans}]},
+      {t: 'اشتراكات الأعضاء', segs: [{t: 'أرصدة اشتراكات الأعضاء', v: r.subsTotal, c: CH.subs}]}],
+      `اللي انصرف قروض من البداية يساوي ${(L.s / (+r.subsTotal || 1)).toFixed(1)} أضعاف اشتراكات الأعضاء نهاية ${monthTxt(M + '-01')}.`) : '';
+  const now = chDonut('أين أموال الصندوق نهاية ' + monthTxt(M + '-01'), [{t: 'نقد في حسابات الصندوق', v: r.closing, c: CH.cash}, {t: 'قروض عند الأعضاء', v: r.outstanding, c: CH.loans}], ['إجمالي الأصول', fK(assetsOf(r))]);
+  const bal = r.subsTotal != null ? chBars('الأصول مقارنة بالمستحق للأعضاء', assetsRows(r), owedNote(assetsOf(r), +r.subsTotal)) : '';
+  return `${kp}<div class="chg">${yearsCh}${turn}${now}${bal}</div>`;
+}
+
+// كرت الرسوم في الشاشة. cap = آخر شهر مسموح (العضو: آخر شهر مقفل، الإشراف: الشهر الحالي)
+let chView = 'm';
+function chartsCard(){ return `<div class="card" id="chC"><div class="row sp"><h2 style="margin:0">الرسوم البيانية</h2><div class="seg" id="chSeg">${[['m', 'الشهر'], ['y', 'السنة'], ['l', 'عمر الصندوق']].map(([k, t]) => `<button type="button" data-k="${k}">${t}</button>`).join('')}</div></div><div id="chB"></div></div>`; }
+function chartsMount(r, M, cap){
+  const box = $('chB'); if(!box) return;
+  const draw = async () => { document.querySelectorAll('#chSeg button').forEach(b => b.classList.toggle('on', b.dataset.k === chView));
+    const k = chView; box.innerHTML = '<p class="mut">جاري تجهيز الرسوم…</p>';
+    let h; try{ h = k === 'm' ? chMonth(r, M) : k === 'y' ? await chYear(M, cap) : await chLife(r, M); } catch(e){ h = `<p class="mut">${esc(errMsg(e))}</p>`; }
+    if(chView === k && document.body.contains(box)) box.innerHTML = h; };
+  $('chSeg').onclick = e => { const b = e.target.closest('button'); if(b){ chView = b.dataset.k; draw(); } };
+  draw();
+}
+// صفحة الرسوم في ملف الـPDF: الثلاثة مع بعض
+async function chartsPage(r, M, cap){
+  let y = '', l = '';
+  try{ y = await chYear(M, cap, true); } catch(e){ y = `<p class="mut">${esc(errMsg(e))}</p>`; }
+  try{ l = await chLife(r, M, true); } catch(e){ l = `<p class="mut">${esc(errMsg(e))}</p>`; }
+  return `<h3>الشهر — ${monthTxt(M + '-01')}</h3>${chMonth(r, M)}<h3>السنة — ${M.slice(0, 4)}</h3>${y}<h3>عمر الصندوق</h3>${l}`;
 }
 
 // ---------- كشف حساب العضو (حركاته هو بس) + تقارير الصندوق الصادرة ----------
@@ -1063,10 +1227,11 @@ async function viewReports(){
   $('view').innerHTML = stCard + `<div class="card"><div class="row sp"><h2 style="margin:0">تقرير الصندوق — ${ymT(rptMonth)}</h2>
     <div class="row"><input type="month" id="rptM" value="${rptMonth}" max="${last}" style="width:auto;margin:0"><button class="pri" id="rptPdf">عرض كصفحة PDF</button></div></div>
     <p class="mut" style="margin:6px 0 0">${r.published_at ? `صدر ${ymd(r.published_at)}${r.version > 1 ? ` · تحدّث بعد تصحيح ${ymd(r.updated_at)}` : ''} · ` : ''}آخر شهر مقفل: ${ymT(last)}</p>
-    ${r.extraNote ? `<p class="mut">${esc(r.extraNote)}</p>` : ''}${reportBody(r)}</div>`;
+    ${r.extraNote ? `<p class="mut">${esc(r.extraNote)}</p>` : ''}${reportBody(r)}</div>${chartsCard()}`;
   $('stMine').onclick = () => statementDialog(me);
+  chartsMount(r, rptMonth, last);
   $('rptM').onchange = e => { const v = e.target.value; if(v && v <= last){ rptMonth = v; render(); } else { e.target.value = rptMonth; toast('تقرير هالشهر ما صدر للحين'); } };
-  $('rptPdf').onclick = () => reportPdf(r, rptMonth);
+  $('rptPdf').onclick = () => run($('rptPdf'), () => reportPdf(r, rptMonth, last));
 }
 
 // الإشراف: Excel سنة كاملة (حركة الصندوق شهر شهر + ورقة لكل الأعضاء)
