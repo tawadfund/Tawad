@@ -44,7 +44,7 @@ table.t{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:8px}tabl
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}.chips .btn{min-height:34px;font-size:13px;padding:0 10px}
 /* statement page */
 .pdfbar{display:flex;gap:6px;padding:8px 10px;background:#333}.pdfbar .btn{min-height:36px;font-size:13px}
-.page{width:794px;background:#fff;color:#000;padding:30px;font:12px/1.55 Arial,"IBM Plex Sans Arabic",sans-serif;transform-origin:top right}
+.page{width:794px;transform-origin:top left;background:#fff;color:#000;padding:30px;font:12px/1.55 Arial,"IBM Plex Sans Arabic",sans-serif;transform-origin:top right}
 .page table{width:100%;border-collapse:collapse;margin:4px 0 8px}.page th,.page td{border:1px solid #999;padding:3px 6px;text-align:start}.page th{background:#eee;text-align:center}
 .page td.n{text-align:end;white-space:nowrap}.page table.sum{width:60%}.page .hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:6px}
 .page h3{font-size:14px;margin:8px 0 3px}.page tr.m1 td{border-top:2px solid #555}.page tr.nt td{background:#fff8e1;font-size:11px}
@@ -89,6 +89,15 @@ table.t{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:8px}tabl
       <li><span class="n">3</span>PDF أو Excel ← «عرض الكشف»</li>
       <li><span class="n">4</span>راجع حركاتك واحفظ الكشف</li>
     </ul>
+  </div>
+</section>
+
+<!-- zoom on the statement -->
+<section class="slide light" id="sz">
+  <div style="position:absolute;left:60px;top:40px;width:700px;height:640px;overflow:hidden;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);background:#fff"><div class="page" id="zp" style="transform:scale(.88);width:794px"></div></div>
+  <div style="position:absolute;right:86px;top:150px;width:400px">
+    <div class="lab">كشف الحساب · PDF</div><div class="ttl" id="zt" style="font-size:44px"></div>
+    <p id="zs" style="font-size:22px;color:#3d4640;line-height:1.7;margin:0"></p>
   </div>
 </section>
 
@@ -171,7 +180,11 @@ const P={
  6:{t:'بعدها حركة كل شهر',s:'ورصيدك بعد كل حركة',h:()=>pdf(`<table>${head}<tbody>${rowsHtml('2015-04','2016-03')}</tbody></table>`)},
  7:{t:'ملاحظة أكتوبر 2026',s:'إعادة احتساب الرسوم على 1 بالألف من القروض',h:()=>pdf(`<table>${head}<tbody>${rowsHtml('2026-07','2026-12',true)}</tbody></table><p style="font-size:11px;color:#555">حركات الأشهر لين أكتوبر 2026 منقولة من ملف الإكسل حق الصندوق، وبعدها من المنصة. راجع أرقامك، وإذا لقيت أي اختلاف تواصل مع إدارة الصندوق.</p>`)},
  8:{t:'احفظه أو اطبعه',s:'«طباعة / حفظ PDF»',h:()=>pdf(pageTop(),true)}};
+const Z={1:{t:'الملخص أول شي',s:'رصيد اشتراكاتك والمتبقي من قرضك أول الفترة وآخرها، ومجموع اشتراكاتك وأقساطك وقروضك فيها.',h:()=>pageTop()},
+ 2:{t:'بعدها حركة كل شهر',s:'كل اشتراك وقسط وقرض في شهره، ورصيدك بعد كل حركة. الشهر يتكتب مرة وحدة في أول حركاته.',h:()=>`<table>${head}<tbody>${rowsHtml('2015-04','2016-04')}</tbody></table>`},
+ 3:{t:'ملاحظة أكتوبر 2026',s:'في هذا الشهر انعاد احتساب الرسوم على 1 بالألف من القروض اللي استلمتها بدل الرسم الثابت، والفرق انقيد على رصيد اشتراكاتك.',h:()=>`<table>${head}<tbody>${rowsHtml('2026-08','2026-12',true)}</tbody></table><p style="font-size:11px;color:#555">حركات الأشهر لين أكتوبر 2026 منقولة من ملف الإكسل حق الصندوق، وبعدها من المنصة. راجع أرقامك، وإذا لقيت أي اختلاف تواصل مع إدارة الصندوق.</p>`}};
 const q=new URLSearchParams(location.search), s=q.get('s')||'1';
 if(s.startsWith('p')){const n=s.slice(1),x=P[n]; document.getElementById('sp').classList.add('on'); document.getElementById('cn').textContent=n; document.getElementById('ct').textContent=x.t; document.getElementById('cs').textContent=x.s; document.getElementById('scr').innerHTML=`<div class="app">${x.h()}</div>`;}
+else if(s.startsWith('z')){const x=Z[s.slice(1)]; document.getElementById('sz').classList.add('on'); document.getElementById('zt').textContent=x.t; document.getElementById('zs').textContent=x.s; document.getElementById('zp').innerHTML=x.h();}
 else document.getElementById('s'+s).classList.add('on');
 </script></body></html>
