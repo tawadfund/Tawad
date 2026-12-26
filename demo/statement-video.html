@@ -1,0 +1,177 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="robots" content="noindex">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:1280px;height:720px;overflow:hidden;font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif}
+.slide{position:absolute;inset:0;display:none}.slide.on{display:block}
+.dark{background:#1d3828;color:#fff}.light{background:#f7f3ed;color:#1d3828}
+.lab{font-size:20px;font-weight:600;color:#a9d46c}.light .lab{color:#4b7a2c;font-size:19px}
+.ttl{font-size:56px;font-weight:700;margin:6px 0 34px;line-height:1.2}.light .ttl{font-size:46px;margin:4px 0 30px}
+.rt{position:absolute;right:86px;top:170px;width:560px}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:22px}
+.steps li{display:flex;align-items:center;gap:22px;font-size:24px;line-height:1.35}
+.steps .n{flex:none;width:48px;height:48px;border-radius:50%;background:#a9d46c;color:#1d3828;font-weight:700;font-size:22px;display:flex;align-items:center;justify-content:center}
+.phonewrap{position:absolute;left:150px;top:36px;width:330px;text-align:center}
+.cap1{font-size:15px;color:#a9d46c;font-weight:600;display:flex;align-items:center;justify-content:flex-start;gap:6px;direction:rtl;padding-right:10px}
+.cap1 i{display:inline-block;width:18px;height:18px;border-radius:50%;background:#a9d46c}
+.cap2{display:flex;align-items:center;gap:8px;font-size:19px;font-weight:700;color:#fff;margin-top:6px;padding-right:6px}
+.cap2 .n{width:26px;height:26px;border-radius:50%;background:#a9d46c;color:#1d3828;font-size:15px;display:flex;align-items:center;justify-content:center;flex:none}
+.cap3{font-size:13.5px;color:#c9d3cc;text-align:right;padding-right:40px;margin-top:2px;min-height:20px}
+.phone{margin:22px auto 0;width:256px;height:524px;border-radius:38px;background:#111;padding:9px;box-shadow:0 18px 40px rgba(0,0,0,.35)}
+.screen{width:238px;height:506px;border-radius:30px;overflow:hidden;background:#f5f6f2;position:relative}
+.sbar{height:24px;display:flex;justify-content:space-between;align-items:center;padding:0 18px;font-size:10px;color:#14201a;direction:ltr;font-family:Arial}
+.cam{position:absolute;top:7px;left:50%;width:9px;height:9px;margin-left:-4px;border-radius:50%;background:#111}
+.app{width:360px;transform:scale(.661);transform-origin:top right;position:absolute;right:0;top:24px;color:#14201a;font-size:16px;line-height:1.6}
+.foot{margin-top:14px;font-size:14px;color:#a9d46c;font-weight:600}
+/* app look (from tawad.fund) */
+.wrap{padding:10px 14px}.hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.hdr .who{display:flex;align-items:center;gap:8px}.logo{width:36px;height:36px;border-radius:50%;background:#e8f2df;display:flex;align-items:center;justify-content:center;color:#2f6b1f;font-weight:700}
+.hdr b{display:block;font-size:17px}.hdr small{color:#5d6a61;font-size:12px}
+.btn{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:11px;border:1px solid #e1e5df;background:#fff;color:#14201a;display:inline-flex;align-items:center;justify-content:center}
+.btn.pri{background:#2f6b1f;border-color:#2f6b1f;color:#fff}
+.tabs{display:flex;gap:6px;padding:4px 0 12px}.tabs span{padding:7px 13px;border-radius:99px;background:#fff;border:1px solid #e1e5df;font-size:14px}.tabs span.on{background:#2f6b1f;color:#fff;border-color:#2f6b1f}
+.card{background:#fff;border:1px solid #e1e5df;border-radius:16px;padding:14px;margin-bottom:12px}
+.card h2{font-size:18px;margin:0}.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.kp{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.kpi{background:#fff;border:1px solid #e1e5df;border-radius:14px;padding:10px 12px}.kpi small{color:#5d6a61;font-size:12.5px}.kpi b{display:block;font-size:20px}
+.kpi.key{background:#2f6b1f;color:#fff}.kpi.key small{color:#d8ecd0}
+table.t{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:8px}table.t td,table.t th{padding:6px 4px;border-bottom:1px solid #e1e5df;text-align:start}table.t th{color:#5d6a61;font-weight:500;font-size:12px}.n2{text-align:end!important}
+.mut{color:#5d6a61;font-size:13px}
+.hl{box-shadow:0 0 0 4px #ffd84d,0 0 0 9px rgba(255,216,77,.35);border-radius:11px;position:relative}
+.dim{position:absolute;inset:0;background:rgba(20,32,26,.45)}
+.dlg{position:absolute;right:10px;left:10px;top:70px}
+.dlg label{display:block;font-size:13px;color:#5d6a61;margin-bottom:8px}
+.fake{display:flex;align-items:center;justify-content:space-between;margin-top:3px;font-size:15px;min-height:40px;padding:6px 10px;border:1px solid #e1e5df;border-radius:10px;background:#fff;color:#14201a}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}.chips .btn{min-height:34px;font-size:13px;padding:0 10px}
+/* statement page */
+.pdfbar{display:flex;gap:6px;padding:8px 10px;background:#333}.pdfbar .btn{min-height:36px;font-size:13px}
+.page{width:794px;background:#fff;color:#000;padding:30px;font:12px/1.55 Arial,"IBM Plex Sans Arabic",sans-serif;transform-origin:top right}
+.page table{width:100%;border-collapse:collapse;margin:4px 0 8px}.page th,.page td{border:1px solid #999;padding:3px 6px;text-align:start}.page th{background:#eee;text-align:center}
+.page td.n{text-align:end;white-space:nowrap}.page table.sum{width:60%}.page .hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:6px}
+.page h3{font-size:14px;margin:8px 0 3px}.page tr.m1 td{border-top:2px solid #555}.page tr.nt td{background:#fff8e1;font-size:11px}
+.page tr.flash td{background:#fff3b0}
+.pv{position:absolute;right:0;top:44px;width:360px;height:740px;overflow:hidden}
+/* light cards */
+.lt{position:absolute;right:86px;top:78px;left:86px}
+.cards{display:grid;gap:22px}.c3{grid-template-columns:repeat(3,1fr)}.c4{grid-template-columns:repeat(4,1fr)}
+.cd{background:#fdfcf8;border:1px solid #d9d2c5;border-radius:16px;padding:22px 24px}
+.cd h4{margin:0 0 8px;font-size:26px;font-weight:700;color:#1d3828}.cd p{margin:0;font-size:18px;color:#454b47;line-height:1.6}
+.cd .big{font-size:30px;font-weight:700;color:#2f6b1f;margin-bottom:6px}
+.call{margin-top:26px;background:#fff;border-right:5px solid #6aa33a;border-radius:8px;padding:14px 20px;font-size:18px;color:#2b332e}
+.lsteps{list-style:none;padding:0;margin:0;display:grid;gap:20px}.lsteps li{display:flex;gap:20px;align-items:center;font-size:24px}
+.lsteps .n{width:46px;height:46px;border-radius:50%;background:#1d3828;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+</style></head><body>
+
+<!-- 1: intro (light) -->
+<section class="slide light" id="s1"><div class="lt">
+  <div class="lab">جديد · كشف الحساب</div><div class="ttl">حركاتك كلها، من أول شهر</div>
+  <div class="cards c3">
+    <div class="cd"><h4>من ديسمبر 2012</h4><p>كل اشتراك وقسط وقرض ورسوم، شهر بشهر، ورصيدك بعد كل حركة.</p></div>
+    <div class="cd"><h4>أنت تختار الفترة</h4><p>هذه السنة، أو السنة الماضية، أو من البداية، أو من أي سنة إلى الحين.</p></div>
+    <div class="cd"><h4>PDF أو Excel</h4><p>تحفظه أو تطبعه، ويطلع في كم صفحة على حسب الفترة.</p></div>
+  </div>
+  <div class="call">الهدف إنك تراجع أرقامك بنفسك، وإذا لقيت أي اختلاف ترجع لنا.</div>
+</div></section>
+
+<!-- phone slides -->
+<section class="slide dark" id="sp">
+  <div class="phonewrap">
+    <div class="cap1"><i></i>كشف الحساب · من المنصة</div>
+    <div class="cap2"><span class="n" id="cn">1</span><span id="ct"></span></div>
+    <div class="cap3" id="cs"></div>
+    <div class="phone"><div class="screen"><div class="cam"></div><div class="sbar"><span>9:41</span><span>5G ▮</span></div><div id="scr"></div></div></div>
+    <div class="foot">tawad.fund</div>
+  </div>
+  <div class="rt">
+    <div class="lab">عرض حي · كشف الحساب</div><div class="ttl">طلّع كشف حسابك</div>
+    <ul class="steps">
+      <li><span class="n">1</span>«كشفي» أو «التقارير» ← «تحميل كشف حساب»</li>
+      <li><span class="n">2</span>اختر الفترة، أو سنة إلى الحين</li>
+      <li><span class="n">3</span>PDF أو Excel ← «عرض الكشف»</li>
+      <li><span class="n">4</span>راجع حركاتك واحفظ الكشف</li>
+    </ul>
+  </div>
+</section>
+
+<!-- read (light) -->
+<section class="slide light" id="s3"><div class="lt">
+  <div class="lab">كيف تقرأ الكشف</div><div class="ttl">أربعة أعمدة تفهم منها كل شي</div>
+  <div class="cards c4">
+    <div class="cd"><div class="big">دائن</div><p>مبلغ دفعته للصندوق: اشتراك أو قسط أو رسوم.</p></div>
+    <div class="cd"><div class="big">مدين</div><p>قرض انصرف لك، أو تصحيح بالخصم.</p></div>
+    <div class="cd"><div class="big">رصيد الاشتراكات</div><p>مجموع اشتراكاتك بعد كل حركة.</p></div>
+    <div class="cd"><div class="big">المتبقي من القرض</div><p>اللي باقي عليك بعد كل حركة.</p></div>
+  </div>
+  <div class="call">حركات الأشهر لين أكتوبر 2026 منقولة من ملف الإكسل حق الصندوق، وبعدها من المنصة. وفي أكتوبر 2026 ملاحظة: الرسوم انعاد احتسابها على 1 بالألف من القروض اللي استلمتها.</div>
+</div></section>
+
+<!-- check (light) -->
+<section class="slide light" id="s4"><div class="lt">
+  <div class="lab">صادق أرقامك</div><div class="ttl">راجع كشفك، وبلّغنا عن أي اختلاف</div>
+  <ul class="lsteps">
+    <li><span class="n">1</span>طلّع الكشف «من البداية (ديسمبر 2012)»</li>
+    <li><span class="n">2</span>قارن الاشتراكات والأقساط مع تحويلاتك وكشف بنكك</li>
+    <li><span class="n">3</span>لقيت فرق؟ تواصل مع إدارة الصندوق، وقل لهم الشهر والمبلغ</li>
+  </ul>
+  <div class="call">الكشف يشوفه العضو نفسه والمشرفين بس.</div>
+</div></section>
+
+<script>
+const MO=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+const ymT=s=>MO[+s.slice(5,7)-1]+' '+s.slice(0,4); const f=v=>v==null?'':Number(Math.round(v*100)/100).toLocaleString('en-US');
+// بيانات تجريبية لعضو وهمي
+const ev=[]; const add=(m,d,deb,cre,k)=>ev.push({m,d,deb,cre,k});
+for(let y=2012,mo=12;;){const m=`${y}-${String(mo).padStart(2,'0')}`; if(m>'2026-12')break;
+  if(m<='2026-10'){
+    if(m==='2015-06') add(m,'صرف قرض',30000,null,'loan');
+    if(m==='2019-03') add(m,'صرف قرض',60000,null,'loan');
+    if(m==='2024-01') add(m,'صرف قرض',80000,null,'loan');
+    add(m,'اشتراك',null,250,'sub');
+    if(m>'2015-06'&&m<='2017-06') add(m,'قسط قرض',null,1250,'inst');
+    if(m>'2019-03'&&m<='2021-03') add(m,'قسط قرض',null,2500,'inst');
+    if(m>'2024-01') add(m,'قسط قرض',null,2250,'inst');
+    if(mo===1&&y<=2018) add(m,'رسوم',null,50,'fee');
+    if(m==='2026-10'){ev.push({m,k:'note',d:'ملاحظة: في هذا الشهر انعاد احتساب رسومك من بداية الصندوق على أساس 1 بالألف من مبالغ القروض اللي استلمتها، بدل الرسم الثابت. الفرق انخصم من رصيد اشتراكاتك أو انضاف له.'});
+      add(m,'رسوم — إعادة احتساب الرسوم على 1 بالألف من القروض المستلمة (المستحق 170)',180,null,'fee');
+      add(m,'اشتراك — فرق إعادة احتساب الرسوم، انقيد على رصيد الاشتراكات',null,180,'sub');}
+  } else { add(m,'اشتراك — مطابقة كشف بنك الرياض',null,250,'sub'); add(m,'قسط قرض',null,2250,'inst'); }
+  mo++; if(mo>12){mo=1;y++;}}
+let S=0,L=0; ev.forEach(e=>{ if(e.k==='sub') S+=(e.cre||0)-(e.deb||0); if(e.k==='loan') L+=e.deb; if(e.k==='inst') L-=e.cre; e.s=S; e.l=L;});
+function rowsHtml(from,to,flash){let last='',h='';ev.filter(e=>e.m>=from&&e.m<=to).forEach(e=>{const first=e.m!==last;last=e.m;const mc=`<td>${first?ymT(e.m):''}</td>`;
+  h+= e.k==='note'?`<tr class="nt${flash?' flash':''}">${mc}<td colspan="5">${e.d}</td></tr>`:`<tr class="${first?'m1':''}">${mc}<td>${e.d}</td><td class="n">${f(e.deb)}</td><td class="n">${f(e.cre)}</td><td class="n">${f(e.s)}</td><td class="n">${f(e.l)}</td></tr>`;});return h;}
+const head=`<thead><tr><th>الشهر</th><th>البيان</th><th>مدين</th><th>دائن</th><th>رصيد الاشتراكات</th><th>المتبقي من القرض</th></tr></thead>`;
+const tot=k=>ev.filter(e=>e.m>='2013-01'&&e.k===k).reduce((a,e)=>a+(e.cre||0)-(k==='fee'?(e.deb||0):0)+(k==='loan'?e.deb:0),0);
+const op=ev.filter(e=>e.m<'2013-01'), opS=op.length?op[op.length-1].s:0, opL=0, cl=ev[ev.length-1];
+const months=new Set(ev.filter(e=>e.m>='2013-01').map(e=>e.m)).size;
+function pageTop(){return `<div class="hd"><div><b style="font-size:18px">كشف حساب عضو — صندوق تواد</b><br>عضو تجريبي · عضوية رقم 0<br>الفترة: يناير 2013 إلى ديسمبر 2026 · ${months} شهر فيها حركات</div><div style="width:48px;height:48px;border-radius:50%;background:#e8f2df"></div></div>
+ <h3>الملخص</h3><table class="sum"><tbody><tr><td>رصيد اشتراكاتك أول الفترة</td><td class="n">${f(opS)}</td></tr><tr><td>رصيد اشتراكاتك آخر الفترة</td><td class="n"><b>${f(cl.s)}</b></td></tr>
+ <tr><td>المتبقي من قرضك أول الفترة</td><td class="n">0</td></tr><tr><td>المتبقي من قرضك آخر الفترة</td><td class="n"><b>${f(cl.l)}</b></td></tr>
+ <tr><td>اشتراكات في الفترة</td><td class="n">${f(tot('sub'))}</td></tr><tr><td>أقساط في الفترة</td><td class="n">${f(tot('inst'))}</td></tr><tr><td>قروض انصرفت لك في الفترة</td><td class="n">${f(tot('loan'))}</td></tr></tbody></table>
+ <h3>الحركات</h3><table>${head}<tbody><tr><td>يناير 2013</td><td><b>الرصيد أول الفترة</b></td><td></td><td></td><td class="n">${f(opS)}</td><td class="n">0</td></tr>${rowsHtml('2013-01','2013-08')}</tbody></table>`;}
+const sc=360/794;
+function pdf(inner,hlPrint){return `<div class="pdfbar"><span class="btn pri${hlPrint?' hl':''}">طباعة / حفظ PDF</span><span class="btn">إغلاق</span></div><div class="pv"><div class="page" style="transform:scale(${sc})">${inner}</div></div>`;}
+const member=(hl)=>`<div class="wrap"><div class="hdr"><div class="who"><div class="logo">ت</div><div><b>صندوق تواد</b><small>عضو تجريبي</small></div></div><span class="btn">خروج</span></div>
+ <div class="tabs"><span class="on">كشفي</span><span>التقارير</span><span>الإعدادات</span></div>
+ <div class="kp"><div class="kpi"><small>اشتراكاتي المدفوعة</small><b>${f(cl.s)}</b></div><div class="kpi key"><small>المتاح لك</small><b>100,000</b></div></div>
+ <div class="card"><div class="row"><h2>كشف الحساب</h2><span class="btn pri${hl?' hl':''}">تحميل كشف حساب</span></div>
+ <table class="t"><thead><tr><th>الشهر</th><th>النوع</th><th class="n2">المبلغ</th></tr></thead><tbody>
+ <tr><td>ديسمبر 2026</td><td>اشتراك</td><td class="n2">250</td></tr><tr><td>ديسمبر 2026</td><td>قسط قرض</td><td class="n2">2,250</td></tr><tr><td>نوفمبر 2026</td><td>اشتراك</td><td class="n2">250</td></tr><tr><td>نوفمبر 2026</td><td>قسط قرض</td><td class="n2">2,250</td></tr></tbody></table></div></div>`;
+const dlg=(o)=>member(false)+`<div class="dim"></div><div class="dlg"><div class="card"><h2 style="margin-bottom:8px">كشف حساب</h2>
+ <div class="g2"><label>من شهر<div class="fake">${o.from}</div></label><label>إلى شهر<div class="fake">ديسمبر 2026</div></label></div>
+ <div class="chips"><span class="btn">هذه السنة</span><span class="btn">السنة الماضية</span><span class="btn${o.hlAll?' hl':''}">من البداية (ديسمبر 2012)</span></div>
+ <label>أو من سنة إلى الحين<div class="fake${o.hlYear?' hl':''}">${o.year||'اختر السنة'}<span>▾</span></div></label>
+ <label>الصيغة<div class="fake">صفحة PDF للطباعة أو الحفظ<span>▾</span></div></label>
+ <p class="mut" style="font-size:12px;margin:0 0 6px">الكشف فيه حركاتك بس، شهر شهر، مع رصيد اشتراكاتك والمتبقي من قرضك بعد كل حركة.</p>
+ <div class="row" style="justify-content:flex-end"><span class="btn">إلغاء</span><span class="btn pri${o.hlOk?' hl':''}">عرض الكشف</span></div></div></div>`;
+const P={
+ 1:{t:'اضغط «تحميل كشف حساب»',s:'من تبويب «كشفي»، أو من «التقارير»',h:()=>member(true)},
+ 2:{t:'اختر الفترة',s:'هذه السنة، السنة الماضية، أو من البداية',h:()=>dlg({from:'يناير 2026',hlAll:true})},
+ 3:{t:'أو اختر سنة، ويطلع لك منها لين الحين',s:'مثلاً 2013',h:()=>dlg({from:'يناير 2013',year:'2013',hlYear:true})},
+ 4:{t:'اضغط «عرض الكشف»',s:'واختر PDF أو Excel',h:()=>dlg({from:'يناير 2013',year:'2013',hlOk:true})},
+ 5:{t:'الملخص أول شي',s:'رصيدك أول الفترة وآخرها، ومجموع حركاتها',h:()=>pdf(pageTop())},
+ 6:{t:'بعدها حركة كل شهر',s:'ورصيدك بعد كل حركة',h:()=>pdf(`<table>${head}<tbody>${rowsHtml('2015-04','2016-03')}</tbody></table>`)},
+ 7:{t:'ملاحظة أكتوبر 2026',s:'إعادة احتساب الرسوم على 1 بالألف من القروض',h:()=>pdf(`<table>${head}<tbody>${rowsHtml('2026-07','2026-12',true)}</tbody></table><p style="font-size:11px;color:#555">حركات الأشهر لين أكتوبر 2026 منقولة من ملف الإكسل حق الصندوق، وبعدها من المنصة. راجع أرقامك، وإذا لقيت أي اختلاف تواصل مع إدارة الصندوق.</p>`)},
+ 8:{t:'احفظه أو اطبعه',s:'«طباعة / حفظ PDF»',h:()=>pdf(pageTop(),true)}};
+const q=new URLSearchParams(location.search), s=q.get('s')||'1';
+if(s.startsWith('p')){const n=s.slice(1),x=P[n]; document.getElementById('sp').classList.add('on'); document.getElementById('cn').textContent=n; document.getElementById('ct').textContent=x.t; document.getElementById('cs').textContent=x.s; document.getElementById('scr').innerHTML=`<div class="app">${x.h()}</div>`;}
+else document.getElementById('s'+s).classList.add('on');
+</script></body></html>
