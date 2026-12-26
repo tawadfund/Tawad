@@ -58,7 +58,7 @@ tr.grp th{background:var(--g2);color:var(--g);font-weight:700;font-size:14px;pad
 .sumc{border:2px solid var(--ink);border-radius:12px;padding:12px 14px;margin:10px 0}.sumc h3{margin:0 0 8px;font-size:17px}.sumg{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.sumg div{display:flex;flex-direction:column}.sumg span,.sumt span{font-size:13px;opacity:.75}.sumg b{font-size:20px}.sumt{margin-top:10px;padding-top:10px;border-top:1px dashed var(--ink);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.sumt b{font-size:26px}
 .ent tfoot td{font-weight:700;border-top:2px solid var(--ink);border-bottom:0}
 @media(max-width:600px){.ent td input{max-width:none}}
-.page.flow{height:auto;min-height:1123px}.page.st{font-size:12px}.page.st table{width:100%;border-collapse:collapse;margin:4px 0 8px}.page.st th,.page.st td{border:1px solid #999;padding:3px 6px;color:#000;text-align:start}.page.st th{background:#eee;text-align:center!important}.page.st table.sum{width:60%}.page.st td.n,.page.st th.n{text-align:end;white-space:nowrap}.page.st .hd{display:flex;justify-content:space-between;gap:12px;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:6px}.page.st .hd img{height:48px}.page.st h3{font-size:14px;margin:8px 0 3px}
+.page.flow{height:auto;min-height:1123px}.page.st{font-size:12px}.page.st table{width:100%;border-collapse:collapse;margin:4px 0 8px}.page.st th,.page.st td{border:1px solid #999;padding:3px 6px;color:#000;text-align:start}.page.st th{background:#eee;text-align:center!important}.page.st table.sum{width:60%}.page.st td.n,.page.st th.n{text-align:end;white-space:nowrap}.page.st .hd{display:flex;justify-content:space-between;gap:12px;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:6px}.page.st .hd img{height:48px}.page.st h3{font-size:14px;margin:8px 0 3px}.page.st tr.m1 td{border-top:2px solid #555}.page.st tr.nt td{background:#fff8e1;font-size:11px}.page.st{page:tawadst}@page tawadst{size:A4;margin:10mm 0}
 .page.rep{font-size:13px}.page.rep table{width:100%;border-collapse:collapse;margin:2px 0 6px}.page.rep td{border:1px solid #999;padding:3px 8px;color:#000}.page.rep h3{font-size:15px;margin:8px 0 4px}.page.rep .mut{color:#444}
 /* الاتفاقية */
 #agree{position:fixed;inset:0;background:#555;overflow:auto;z-index:25;padding:12px}
@@ -1170,9 +1170,10 @@ function statementDialog(m){
     <label>من شهر<input name="f" type="month" value="${y}-01" required></label>
     <label>إلى شهر<input name="t" type="month" value="${nowYM()}" required></label></div>
     <div class="row" style="flex-wrap:wrap;gap:6px;margin:2px 0 8px">
-      <button type="button" data-sp="${y}">هذه السنة</button><button type="button" data-sp="${+y - 1}">السنة الماضية</button><button type="button" data-sp="all">من البداية</button></div>
+      <button type="button" data-sp="${y}">هذه السنة</button><button type="button" data-sp="${+y - 1}">السنة الماضية</button><button type="button" data-sp="all">من البداية (ديسمبر 2012)</button></div>
+    <label>أو من سنة إلى الحين<select id="stYear"><option value="">اختر السنة</option>${Array.from({length: +y - 2011}, (_, i) => 2012 + i).map(v => `<option value="${v}">${v}</option>`).join('')}</select></label>
     <label>الصيغة<select name="x"><option value="pdf">صفحة PDF للطباعة أو الحفظ</option><option value="xlsx">ملف Excel</option></select></label>
-    <p class="mut" style="font-size:13px">الكشف فيه حركاتك بس: الاشتراكات والأقساط والرسوم والقروض المصروفة، مع رصيد اشتراكاتك والمتبقي من قرضك.</p>`,
+    <p class="mut" style="font-size:13px">الكشف فيه حركاتك بس، شهر شهر: الاشتراكات والأقساط والرسوم والقروض المصروفة، مع رصيد اشتراكاتك والمتبقي من قرضك بعد كل حركة. تقدر تطلعه من ديسمبر 2012، ويطلع في كم صفحة على حسب الفترة. راجع أرقامك، وإذا لقيت أي اختلاف كلم الإدارة.</p>`,
     async d => {
       const {data: s, error} = await sb.rpc('tw_member_statement', {p_member: m.id, p_from: d.get('f') + '-01', p_to: d.get('t') + '-01'});
       if(error) throw new Error(/function|schema cache/.test(error.message || '') ? 'شغّل ملف tawad-statements.sql في Supabase أول' : errMsg(error));
@@ -1180,15 +1181,20 @@ function statementDialog(m){
     }, 'عرض الكشف');
   document.querySelectorAll('#dlgF [data-sp]').forEach(b => b.onclick = () => { const v = b.dataset.sp, F = $('dlgF');
     F.f.value = v === 'all' ? '2012-12' : v + '-01'; F.t.value = v === 'all' || v === nowYM().slice(0, 4) ? nowYM() : v + '-12'; });
+  $('stYear').onchange = e => { const v = e.target.value, F = $('dlgF'); if(!v) return; F.f.value = v === '2012' ? '2012-12' : v + '-01'; F.t.value = nowYM(); };
 }
 const stOpenNote = s => s.last_closed && s.to > s.last_closed ? `الأشهر بعد ${ymT(s.last_closed)} ما انقفلت للحين، وحركاتها ممكن تتغير لين يتقفل الشهر.` : '';
 function statementPdf(s){
   const n = v => v == null || v === '' ? '' : fmt(Math.round(+v * 100) / 100);
-  const rows = s.rows.map(r => `<tr><td>${ymT(r.m)}</td><td>${esc(r.d)}</td><td class="n">${n(r.debit)}</td><td class="n">${n(r.credit)}</td><td class="n">${n(r.subs)}</td><td class="n">${n(r.loan)}</td></tr>`).join('');
+  let lastM = '';
+  const rows = s.rows.map(r => { const first = r.m !== lastM; lastM = r.m; const mc = `<td${first ? ' class="m1"' : ''}>${first ? ymT(r.m) : ''}</td>`;
+    return r.kind === 'note' ? `<tr class="nt">${mc}<td colspan="5">${esc(r.d)}</td></tr>`
+      : `<tr${first ? ' class="m1"' : ''}>${mc}<td>${esc(r.d)}</td><td class="n">${n(r.debit)}</td><td class="n">${n(r.credit)}</td><td class="n">${n(r.subs)}</td><td class="n">${n(r.loan)}</td></tr>`; }).join('');
+  const histNote = s.history_to && s.from <= s.history_to ? `حركات الأشهر لين ${ymT(s.history_to)} منقولة من ملف الإكسل حق الصندوق، وبعدها من المنصة. ` : '';
   const T = s.totals, row = (a, b) => `<tr><td>${a}</td><td class="n">${b}</td></tr>`;
   $('agree').innerHTML = `<div class="bar"><button class="pri" id="agPrint">طباعة / حفظ PDF</button><button id="agClose">إغلاق</button></div>
   <div class="pgw" id="agW"><section class="page flow st" id="agPage">
-    <div class="hd"><div><b style="font-size:18px">كشف حساب عضو — صندوق تواد</b><br>${esc(s.name)} · عضوية رقم ${s.member_no ?? '—'}<br>الفترة: ${ymT(s.from)} إلى ${ymT(s.to)}</div><img src="/icon-192.png" alt=""></div>
+    <div class="hd"><div><b style="font-size:18px">كشف حساب عضو — صندوق تواد</b><br>${esc(s.name)} · عضوية رقم ${s.member_no ?? '—'}<br>الفترة: ${ymT(s.from)} إلى ${ymT(s.to)}${s.months ? ` · ${s.months} شهر فيها حركات` : ''}</div><img src="/icon-192.png" alt=""></div>
     <h3>الملخص</h3><table class="sum"><tbody>
       ${row('رصيد اشتراكاتك أول الفترة', n(s.opening.subs))}${row('رصيد اشتراكاتك آخر الفترة', '<b>' + n(s.closing.subs) + '</b>')}
       ${row('المتبقي من قرضك أول الفترة', n(s.opening.loan))}${row('المتبقي من قرضك آخر الفترة', '<b>' + n(s.closing.loan) + '</b>')}
@@ -1197,7 +1203,7 @@ function statementPdf(s){
       <tr><td>${ymT(s.from)}</td><td><b>الرصيد أول الفترة</b></td><td></td><td></td><td class="n">${n(s.opening.subs)}</td><td class="n">${n(s.opening.loan)}</td></tr>
       ${rows || '<tr><td colspan="6">ما فيه حركات في هالفترة</td></tr>'}
       <tr><td>${ymT(s.to)}</td><td><b>الرصيد آخر الفترة</b></td><td></td><td></td><td class="n"><b>${n(s.closing.subs)}</b></td><td class="n"><b>${n(s.closing.loan)}</b></td></tr></tbody></table>
-    <p class="mut" style="font-size:11px">دائن = مبلغ دفعته للصندوق. مدين = قرض انصرف لك، أو تصحيح بالخصم. التصحيح يكون بقيد جديد، والحركة الأصلية تبقى.${stOpenNote(s) ? '<br>' + stOpenNote(s) : ''}<br>صدر من منصة صندوق تواد بتاريخ ${new Date().toLocaleDateString('en-GB')}</p>
+    <p class="mut" style="font-size:11px">دائن = مبلغ دفعته للصندوق. مدين = قرض انصرف لك، أو تصحيح بالخصم. التصحيح يكون بقيد جديد، والحركة الأصلية تبقى.<br>${histNote}راجع أرقامك، وإذا لقيت أي اختلاف تواصل مع إدارة الصندوق.${stOpenNote(s) ? '<br>' + stOpenNote(s) : ''}<br>صدر من منصة صندوق تواد بتاريخ ${new Date().toLocaleDateString('en-GB')}</p>
   </section></div>`;
   $('agree').classList.remove('hide');
   const sc = Math.min(1, (innerWidth - 24) / 794), pg = $('agPage'); pg.style.transform = `scale(${sc})`; $('agW').style.width = 794 * sc + 'px'; $('agW').style.height = pg.offsetHeight * sc + 'px';
@@ -1208,10 +1214,10 @@ function statementXlsx(s){
   const rows = [['كشف حساب عضو — صندوق تواد'], [s.name, 'عضوية رقم', s.member_no ?? ''], ['الفترة', ymT(s.from), 'إلى', ymT(s.to)], [],
     ['الشهر', 'البيان', 'مدين', 'دائن', 'رصيد الاشتراكات', 'المتبقي من القرض'],
     [s.from, 'الرصيد أول الفترة', '', '', r2(s.opening.subs), r2(s.opening.loan)],
-    ...s.rows.map(r => [r.m, r.d, r2(r.debit), r2(r.credit), r2(r.subs), r2(r.loan)]),
+    ...s.rows.map(r => r.kind === 'note' ? [r.m, r.d] : [r.m, r.d, r2(r.debit), r2(r.credit), r2(r.subs), r2(r.loan)]),
     [s.to, 'الرصيد آخر الفترة', '', '', r2(s.closing.subs), r2(s.closing.loan)], [],
     ['اشتراكات في الفترة', r2(s.totals.sub)], ['أقساط في الفترة', r2(s.totals.inst)], ['رسوم في الفترة', r2(s.totals.fee)], ['قروض انصرفت في الفترة', r2(s.totals.loan)], [],
-    ['دائن = مبلغ دفعته للصندوق. مدين = قرض انصرف لك أو تصحيح بالخصم.'], ...(stOpenNote(s) ? [[stOpenNote(s)]] : []), ['صدر بتاريخ ' + new Date().toLocaleDateString('en-GB')]];
+    ['دائن = مبلغ دفعته للصندوق. مدين = قرض انصرف لك أو تصحيح بالخصم.'], ...(s.history_to && s.from <= s.history_to ? [[`حركات الأشهر لين ${ymT(s.history_to)} منقولة من ملف الإكسل حق الصندوق، وبعدها من المنصة.`]] : []), ...(stOpenNote(s) ? [[stOpenNote(s)]] : []), ['صدر بتاريخ ' + new Date().toLocaleDateString('en-GB')]];
   saveXlsx([['كشف الحساب', rows, [10, 42, 12, 12, 16, 16]]], `Tawad-statement-${s.member_no ?? ''}-${s.from}-${s.to}.xlsx`);
 }
 
