@@ -195,7 +195,14 @@ const FEE_RATE = 0.001;    // رسوم القرض الاختيارية: 1 بال
 const FEE_FROM_SUBS = 'رسوم قروض مخصومة من الاشتراكات';
 // الاشتراكات المتوقعة: 250 عن كل شهر من ديسمبر 2012 إلى الشهر المحدد (نفس قاعدة الإكسل)
 const expectedSubs = ym => { const [y, m] = String(ym).slice(0, 7).split('-').map(Number); return Math.max(0, (y - 2012) * 12 + m - 11) * SUB; };
-const nowYM = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; };
+// تاريخ اليوم بتوقيت الرياض
+const ryNow = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Riyadh', year: 'numeric', month: 'numeric', day: 'numeric'}).formatToParts(new Date()).map(x => [x.type, +x.value || x.value])); return {y: +p.year, m: +p.month, d: +p.day}; };
+const ymAdd = (y, m, k) => { const t = y * 12 + (m - 1) + k; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2,'0')}`; };
+const nowYM = () => { const r = ryNow(); return ymAdd(r.y, r.m, 0); };
+// قاعدة الاستحقاق: اشتراك وقسط الشهر يستحقون من يوم 25 في الشهر اللي قبله، ويصيرون متأخرين إذا ما انسددوا لين يوم 10 من الشهر نفسه
+const DUE_DAY = 25, LATE_DAY = 10;
+const dueYM = () => { const r = ryNow(); return ymAdd(r.y, r.m, r.d >= DUE_DAY ? 1 : 0); };
+const lateYM = () => { const r = ryNow(); return ymAdd(r.y, r.m, r.d >= LATE_DAY ? 0 : -1); };
 const mLink = (id, name) => me && me.is_admin && id ? `<a href="#member-${id}">${esc(name)}</a>` : esc(name);
 const feeDueOf = m => +(m && m.fee_due) || 0;   // رسوم القروض بأثر رجعي: 1 بالألف من كل قرض سابق
 const OPEN_NOTE = 'رصيد افتتاحي';
@@ -533,8 +540,9 @@ async function memberPage(m, self){
   const fromSubs = feeTx.filter(t => (t.note || '').startsWith(FEE_FROM_SUBS)).reduce((s,t) => s + +t.amount, 0);
   const myFee = feeTx.reduce((s,t) => s + +t.amount, 0), myDue = feeDueOf(m);
   if(myDue > 0 || myFee > 0) h += `<div class="rules">رسوم القروض (1 بالألف من كل قرض): <b>${fmt(myDue)}</b> ريال · دفعتها رسوماً <b>${fmt(myFee - fromSubs)}</b>${fromSubs ? ` · خُصم من الاشتراكات <b>${fmt(fromSubs)}</b>` : ''} ${myFee >= myDue - 0.001 ? '<span class="chip">مسددة</span>' : `<span class="chip bad">متبقي ${fmt(myDue - myFee)}</span>`}</div>`;
-  const expSubs = expectedSubs(nowYM()), diff = subs - expSubs;
-  if(!m.status || m.status === 'active') h += `<div class="rules">الاشتراكات حتى ${monthTxt(nowYM() + '-01')}: المتوقع <b>${fmt(expSubs)}</b> · المدفوع <b>${fmt(subs)}</b> ${Math.abs(diff) < 0.01 ? '<span class="chip">منتظم</span>' : diff > 0 ? `<span class="chip">مقدم ${fmt(diff)}</span>` : `<span class="chip bad">متعثر ${fmt(-diff)}</span>`}</div>`;
+  // المستحق لين شهر الاستحقاق (من 25 الشهر اللي قبله)، والمتأخر = اللي ما انسدد بعد يوم 10. الدفع بعد 25 يسدد المستحق وما ينحسب مقدم
+  const dYM = dueYM(), lYM = lateYM(), expSubs = expectedSubs(dYM), expLate = expectedSubs(lYM), diff = subs - expSubs;
+  if(!m.status || m.status === 'active') h += `<div class="rules">الاشتراكات المستحقة حتى ${monthTxt(dYM + '-01')}: المستحق <b>${fmt(expSubs)}</b> · المدفوع <b>${fmt(subs)}</b> ${diff > 0.01 ? `<span class="chip">مسدد المستحق · مقدم ${fmt(diff)}</span>` : diff > -0.01 ? '<span class="chip">مسدد المستحق</span>' : subs >= expLate - 0.01 ? `<span class="chip">مستحق ${fmt(-diff)}</span> <span class="mut">يصير متأخر إذا ما انسدد لين ${LATE_DAY} ${monthTxt(dYM + '-01')}</span>` : `<span class="chip bad">متأخر ${fmt(expLate - subs)}</span>${expSubs - expLate > 0.01 ? ` <span class="chip">ومستحق ${fmt(expSubs - expLate)}</span>` : ''}`}</div>`;
   if(self) h += await claimCard(m, active);
   if(self) h += open ? await openLoanCard(open, (q||[])[0]) : (why.length || avail < 1000) ? `<div class="card"><h2>طلب قرض</h2><p>${why.length ? 'ما تقدر تطلب قرض الحين للأسباب اللي فوق.' : 'المتاح لك أقل من 1,000 ريال، فما تقدر تطلب قرض الحين.'}</p></div>` : requestCard();
   else if(open) h += `<div class="card highlight">عنده طلب قرض قيد الإجراء: <a href="#loan-${open.id}">${fmt(open.amount)} ريال — ${ST[open.status]}</a></div>`;
