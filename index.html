@@ -1625,7 +1625,9 @@ function imgReceipt(lines){
   const MON = {jan:1, feb:2, mar:3, apr:4, may:5, jun:6, jul:7, aug:8, sep:9, oct:10, nov:11, dec:12, 'يناير':1, 'فبراير':2, 'مارس':3, 'أبريل':4, 'ابريل':4, 'مايو':5, 'يونيو':6, 'يوليو':7, 'أغسطس':8, 'اغسطس':8, 'سبتمبر':9, 'أكتوبر':10, 'اكتوبر':10, 'نوفمبر':11, 'ديسمبر':12};
   const near = (re, pick) => { for(let k = 0; k < lines.length; k++) if(re.test(lines[k])) for(let j = k; j <= Math.min(k + 2, lines.length - 1); j++){ const v = pick(j === k ? lines[j].replace(re, ' ') : lines[j]); if(v) return v; } return null; };
   const money = x => { const c = (x.replace(/\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}|\d{1,2}:\d{2}(:\d{2})?/g, ' ').match(/(?<![\dA-Za-z])(?:\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.\d{1,2})?(?![\dA-Za-z])/g) || [])
-      .map(v => +v.replace(/,/g, '')).filter(v => v >= 1 && v < 1e7); return c.length ? c[0] : null; };
+      .filter(v => +v.replace(/,/g, '') >= 1 && +v.replace(/,/g, '') < 1e7); const best = c.find(v => /[.,]/.test(v)) || c[0]; return best ? +best.replace(/,/g, '') : null; };
+  // بدون عنوان «المبلغ» (مثل تطبيق الرياض): أول سطر فيه مبلغ بالهللات، وهو المبلغ الكبير فوق
+  const amtLine = () => { for(const x of lines){ if(/\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}/.test(x)) continue; const m = x.match(/-?\s?(?<![\dA-Za-z])(\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?![\d])/); if(m) return +m[0].replace(/[^\d.]/g, ''); } return null; };
   const pad = n => String(n).padStart(2, '0');
   const okDate = (y, m, d) => { y = +y; if(y < 100) y += 2000; m = +m; d = +d; if(!(m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 2020 && y <= 2100)) return null; return `${y}-${pad(m)}-${pad(d)}`; };
   const date = x => { let m = x.match(/(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/); if(m) return okDate(m[1], m[2], m[3]);
@@ -1633,14 +1635,16 @@ function imgReceipt(lines){
     m = x.match(/(\d{1,2})\s*([A-Za-z]{3,}|[؀-ۿ]{4,})\.?,?\s*(\d{4})/); if(m){ const mo = MON[m[2].toLowerCase().slice(0, 3)] || MON[m[2]]; if(mo) return okDate(m[3], mo, m[1]); }
     m = x.match(/([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})/); if(m){ const mo = MON[m[1].toLowerCase().slice(0, 3)]; if(mo) return okDate(m[3], mo, m[2]); } return null; };
   const all = lines.join('\n');
-  const amt = near(/Amount|المبلغ|مبلغ|Total|الإجمالي/i, money) || near(/SAR|ر\.?\s?س|ريال/i, money);
+  const amt = near(/Amount|المبلغ|مبلغ|Total|الإجمالي/i, money) || near(/SAR|ر\.?\s?س|ريال/i, money) || amtLine();
   const ymd = near(/Date|التاريخ|تاريخ/i, date) || date(all);
   if(!(amt > 0) || !ymd) return null;
   const today = new Date(); if(new Date(ymd) - today > 3 * 864e5 || today - new Date(ymd) > 400 * 864e5) return null;
-  const ref = near(/Reference|Ref\b|المرجع|مرجع|رقم العملية|Transaction (No|ID)/i, x => (x.match(/[A-Z0-9]{8,30}/gi) || []).find(v => /\d/.test(v) && !/^\d{1,7}$/.test(v))) || '';
+  const ref = near(/Reference|Ref\b|المرجع|مرجع|رقم العملية|Transaction (No|ID)/i, x => (x.match(/[A-Z0-9]{8,30}/gi) || []).find(v => /\d/.test(v) && !/^\d{1,7}$/.test(v))) || (all.match(/\bREF[A-Z0-9]{6,30}\b/i) || all.match(/\b(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{12,30}\b/) || [''])[0];
   const fromAcc = near(/^From\b|\bمن\b|حساب المرسل/i, x => (x.match(/SA\s?\d{2}(?:\s?\d){20}|(?<!\d)\d{14}(?!\d)/) || [''])[0].replace(/\s/g, '')) || '';
   const toAcc = near(/^To\b|\bإلى\b|المستفيد|المستلم/i, x => (x.match(/SA\s?\d{2}(?:\s?\d){20}/) || [''])[0].replace(/\s/g, '')) || '';
-  const ben = near(/Beneficiary|المستفيد|المستلم|Recipient/i, x => { const n = x.replace(/[^؀-ۿA-Za-z\s]/g, ' ').replace(/\s+/g, ' ').trim(); return n.length > 4 ? n : null; }) || '';
+  const ben = near(/Beneficiary|المستفيد|المستلم|Recipient/i, x => { const n = x.replace(/[^؀-ۿA-Za-z\s]/g, ' ').replace(/\s+/g, ' ').trim(); return n.length > 4 ? n : null; }) || (() => { // بدون عنوان: سطر اسم عربي من 3 كلمات وأكثر بعد المبلغ
+      const k0 = lines.findIndex(x => /\d+\.\d{2}/.test(x)); for(const x of lines.slice(Math.max(k0, 0) + 1)){ const n = x.trim();
+        if(/^[؀-ۿ]+(\s+[؀-ۿ]+){2,5}$/.test(n) && !/حوالة|تحويل|تعليمات|عذر|الرجاء|يمكن|تفاصيل|مستديمة|صادرة|واردة|الحساب|بنك/.test(n)) return n; } return ''; })();
   const key = /^SA\d{22}$/.test(fromAcc) ? 'iban:' + fromAcc : fromAcc ? 'acc:' + fromAcc : null;
   return {txn_date: ymd, kind: 'إشعار تحويل', description: ['إشعار تحويل (صورة)', fromAcc && 'من ' + fromAcc, toAcc && 'إلى ' + toAcc, ben && 'المستفيد ' + ben, ref && 'مرجع ' + ref].filter(Boolean).join(' · '),
     amount: Math.round(amt * 100) / 100, balance: null, sender_key: key, period: periodOf(ymd) + '-01', ref, ben, img: true};
