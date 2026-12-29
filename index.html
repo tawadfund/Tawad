@@ -288,6 +288,20 @@ async function upload(file, path){
   const {error} = await sb.storage.from('loan-docs').upload(full, file, {contentType: file.type || undefined});
   if(error) throw error; return full;
 }
+async function uploadTransfer(file, period, bank){
+  if(!file || !file.size) throw new Error('اختر صورة أو PDF الوصل');
+  if(file.size > 10*1024*1024) throw new Error('حجم الملف أكبر من 10 ميجا');
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g,'') || 'jpg';
+  const path = `${period.slice(0, 7)}/${bank}-${Date.now()}.${ext}`;
+  const {error} = await sb.storage.from('transfer-receipts').upload(path, file, {contentType: file.type || undefined});
+  if(error) throw error; return path;
+}
+async function openTransferReceipt(path){
+  const w = window.open('', '_blank');
+  const {data, error} = await sb.storage.from('transfer-receipts').createSignedUrl(path, 600);
+  if(error || !data?.signedUrl){ if(w) w.close(); throw error || new Error('تعذّر فتح الوصل'); }
+  if(w) w.location = data.signedUrl; else location.href = data.signedUrl;
+}
 
 // ---------- الدخول ----------
 $('loginF').onsubmit = async e => {
@@ -796,13 +810,16 @@ let txMonth = null;
 async function viewTx(){
   const now = new Date(); txMonth = txMonth || `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
   const period = txMonth + '-01';
-  const [{data: all, error}, {data: loans}, {data: monthTx, error: e2}, {data: tx}] = await Promise.all([
+  const loadTransfers = async () => { const {data} = await sb.from('fund_transfers').select('*').eq('period', period).order('transfer_date').order('id'); return data || []; };
+  const [{data: all, error}, {data: loans}, {data: monthTx, error: e2}, {data: tx}, trInit] = await Promise.all([
     sb.from('members').select('id, full_name, member_no, bank, status, is_admin, admin_banks').order('member_no'),
     sb.from('loans').select('id, member_id, total, installment, first_due').eq('status','disbursed'),
     sb.from('transactions').select('member_id, kind, amount').eq('period', period),
-    sb.from('transactions').select('*, members!transactions_member_id_fkey(full_name)').order('created_at', {ascending:false}).limit(40)
+    sb.from('transactions').select('*, members!transactions_member_id_fkey(full_name)').order('created_at', {ascending:false}).limit(40),
+    loadTransfers()
   ]);
   if(error) throw error; if(e2) throw e2;
+  let transfers = trInit;
   const owners = bankOwners(all), ms = all.filter(m => !m.status || m.status === 'active');
   let f = bankFilter();
   const loanOf = id => (loans||[]).find(l => l.member_id === id);
@@ -858,9 +875,40 @@ async function viewTx(){
         <div class="sumg"><div><span>سدّد كامل</span><b class="okc">${ok.length}</b></div><div><span>متخلف / ناقص</span><b style="color:#b42318">${late.length}</b></div>
         <div><span>إيرادات الاشتراكات</span><b>${fmt(S)}</b></div><div><span>إيرادات الأقساط</span><b>${fmt(I)}</b></div></div>
         <div class="sumt"><span>${dest}</span><b>${fmt(S + I)}</b></div>
+        ${b && b !== 'riyad' ? trBox(b, S + I) : ''}
         ${late.length ? `<p class="mut" style="margin:6px 0 0;font-size:13px">المتخلفين: ${late.map(m => `${m.member_no ?? ''} ${esc(m.full_name)}`).join(' · ')}</p>` : ''}</div>`; }).join('');
     const n = pending().length; document.querySelectorAll('[data-save]').forEach(b => b.textContent = n ? `حفظ (${n})` : 'حفظ');
   }
+  function trBox(b, need){
+    const L = transfers.filter(t => t.from_bank === b), done = L.reduce((a, t) => a + Number(t.amount), 0), left = Math.round((need - done) * 100) / 100;
+    const st = !L.length ? '<span class="mut">ما انرفع وصل تحويل لهذا الشهر</span>'
+      : left <= 0 ? `<b class="okc">✓ تم التحويل ${fmt(done)}</b>` : `<b style="color:#b42318">باقي ${fmt(left)}</b> <span class="mut">(محوّل ${fmt(done)})</span>`;
+    return `<div class="trf" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--ink)">
+      <div class="row sp" style="align-items:center"><span>${st}</span><button type="button" data-trup="${b}" data-need="${left > 0 ? left : ''}" ${L.length ? '' : 'class="pri"'}>رفع وصل التحويل</button></div>
+      ${L.map(t => `<div class="row sp" style="align-items:center;font-size:13px;margin-top:6px"><span>✓ ${fmt(t.amount)} ريال · <span dir="ltr">${ymd(t.transfer_date)}</span>${t.reference ? ` · <span dir="ltr">${esc(t.reference)}</span>` : ''}</span>${t.receipt_path ? `<a href="#" data-trrc="${t.id}">عرض الوصل</a>` : `<button type="button" data-tratt="${t.id}" style="font-size:13px">إرفاق الوصل</button>`}</div>`).join('')}</div>`;
+  }
+  $('sumBox').onclick = e => {
+    const rc = e.target.closest('[data-trrc]'); if(rc){ e.preventDefault(); const t = transfers.find(x => x.id === +rc.dataset.trrc); run(null, () => openTransferReceipt(t.receipt_path)); return; }
+    const at = e.target.closest('[data-tratt]'); if(at){ const t = transfers.find(x => x.id === +at.dataset.tratt);
+      dialog('إرفاق وصل التحويل', `<p>${fmt(t.amount)} ريال من ${BANKS[t.from_bank]} إلى ${BANKS[t.to_bank]} · ${monthTxt(t.period)}</p><label>صورة أو PDF الوصل<input name="f" type="file" accept="image/*,application/pdf" required></label>`, async d => {
+        const path = await uploadTransfer(d.get('f'), t.period, t.from_bank);
+        const {error} = await sb.rpc('tw_attach_transfer_receipt', {p_id: t.id, p_path: path}); if(error) throw error;
+        transfers = await loadTransfers(); totals(); toast('تم إرفاق الوصل'); }, 'إرفاق'); return; }
+    const up = e.target.closest('[data-trup]'); if(!up) return; const b = up.dataset.trup, t = ryNow(), today = `${t.y}-${String(t.m).padStart(2,'0')}-${String(t.d).padStart(2,'0')}`;
+    dialog('رفع وصل التحويل', `<p>من ${BANKS[b]} إلى الحساب الرئيسي (${BANKS.riyad}) · ${monthTxt(period)}</p>
+      <label>صورة أو PDF الوصل<input name="f" type="file" accept="image/*,application/pdf" required></label>
+      <div class="g2"><label>المبلغ المحوّل<input name="a" type="number" step="0.01" min="0.01" value="${up.dataset.need}" required></label>
+      <label>تاريخ التحويل<input name="d" type="date" value="${today}" required></label>
+      <label>رقم المرجع<input name="r" maxlength="60" dir="ltr"></label>
+      <label>تاريخ وصول المبلغ (اختياري)<input name="v" type="date"></label>
+      <label>الرسوم (اختياري)<input name="fe" type="number" step="0.01" min="0"></label>
+      <label>ملاحظة (اختياري)<input name="n" maxlength="200"></label></div>`, async d => {
+      const amt = +d.get('a'); if(!(amt > 0)) throw new Error('اكتب المبلغ المحوّل');
+      const path = await uploadTransfer(d.get('f'), period, b);
+      const {error} = await sb.from('fund_transfers').insert({period, transfer_date: d.get('d'), value_date: d.get('v') || null, from_bank: b, to_bank: 'riyad', amount: amt,
+        fees: +d.get('fe') || 0, reference: (d.get('r') || '').trim() || null, receipt_path: path, note: (d.get('n') || '').trim() || null, created_by: me.id});
+      if(error) throw error; transfers = await loadTransfers(); totals(); toast('تم حفظ التحويل والوصل'); }, 'حفظ');
+  };
   function draw(){
     let last; chips();
     $('entT').tBodies[0].innerHTML = shown().map(m => { const l = loanOf(m.id), d = draft[m.id];
