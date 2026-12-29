@@ -882,10 +882,10 @@ async function viewTx(){
   function trBox(b, need){
     const L = transfers.filter(t => t.from_bank === b), done = L.reduce((a, t) => a + Number(t.amount), 0), left = Math.round((need - done) * 100) / 100;
     const st = !L.length ? '<span class="mut">ما انرفع وصل تحويل لهذا الشهر</span>'
-      : left <= 0 ? `<b class="okc">✓ تم التحويل ${fmt(done)}</b>` : `<b style="color:#b42318">باقي ${fmt(left)}</b> <span class="mut">(محوّل ${fmt(done)})</span>`;
+      : left === 0 ? `<b class="okc">✓ تم التحويل ${fmt(done)}</b>` : left < 0 ? `<b style="color:#b42318">محوّل ${fmt(done)}، أكثر من المطلوب بـ ${fmt(-left)}</b>` : `<b style="color:#b42318">باقي ${fmt(left)}</b> <span class="mut">(محوّل ${fmt(done)})</span>`;
     return `<div class="trf" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--ink)">
       <div class="row sp" style="align-items:center"><span>${st}</span><button type="button" data-trup="${b}" data-need="${left > 0 ? left : ''}" ${L.length ? '' : 'class="pri"'}>رفع وصل التحويل</button></div>
-      ${L.map(t => `<div class="row sp" style="align-items:center;font-size:13px;margin-top:6px"><span>✓ ${fmt(t.amount)} ريال · <span dir="ltr">${ymd(t.transfer_date)}</span>${t.reference ? ` · <span dir="ltr">${esc(t.reference)}</span>` : ''}</span>${t.receipt_path ? `<a href="#" data-trrc="${t.id}">عرض الوصل</a>` : `<button type="button" data-tratt="${t.id}" style="font-size:13px">إرفاق الوصل</button>`}</div>`).join('')}</div>`;
+      ${L.map(t => `<div class="row sp" style="align-items:center;font-size:13px;margin-top:6px"><span>✓ ${fmt(t.amount)} ريال · <span dir="ltr">${ymd(t.transfer_date)}</span>${t.reference ? ` · <span dir="ltr">${esc(t.reference)}</span>` : ''}${t.bank_line_id ? ' · <span class="okc">مطابق للكشف</span>' : ''}</span>${t.receipt_path ? `<a href="#" data-trrc="${t.id}">عرض الوصل</a>` : `<button type="button" data-tratt="${t.id}" style="font-size:13px">إرفاق الوصل</button>`}</div>`).join('')}</div>`;
   }
   $('sumBox').onclick = e => {
     const rc = e.target.closest('[data-trrc]'); if(rc){ e.preventDefault(); const t = transfers.find(x => x.id === +rc.dataset.trrc); run(null, () => openTransferReceipt(t.receipt_path)); return; }
@@ -894,20 +894,35 @@ async function viewTx(){
         const path = await uploadTransfer(d.get('f'), t.period, t.from_bank);
         const {error} = await sb.rpc('tw_attach_transfer_receipt', {p_id: t.id, p_path: path}); if(error) throw error;
         transfers = await loadTransfers(); totals(); toast('تم إرفاق الوصل'); }, 'إرفاق'); return; }
-    const up = e.target.closest('[data-trup]'); if(!up) return; const b = up.dataset.trup, t = ryNow(), today = `${t.y}-${String(t.m).padStart(2,'0')}-${String(t.d).padStart(2,'0')}`;
-    dialog('رفع وصل التحويل', `<p>من ${BANKS[b]} إلى الحساب الرئيسي (${BANKS.riyad}) · ${monthTxt(period)}</p>
-      <label>صورة أو PDF الوصل<input name="f" type="file" accept="image/*,application/pdf" required></label>
-      <div class="g2"><label>المبلغ المحوّل<input name="a" type="number" step="0.01" min="0.01" value="${up.dataset.need}" required></label>
-      <label>تاريخ التحويل<input name="d" type="date" value="${today}" required></label>
-      <label>رقم المرجع<input name="r" maxlength="60" dir="ltr"></label>
-      <label>تاريخ وصول المبلغ (اختياري)<input name="v" type="date"></label>
-      <label>الرسوم (اختياري)<input name="fe" type="number" step="0.01" min="0"></label>
-      <label>ملاحظة (اختياري)<input name="n" maxlength="200"></label></div>`, async d => {
-      const amt = +d.get('a'); if(!(amt > 0)) throw new Error('اكتب المبلغ المحوّل');
-      const path = await uploadTransfer(d.get('f'), period, b);
-      const {error} = await sb.from('fund_transfers').insert({period, transfer_date: d.get('d'), value_date: d.get('v') || null, from_bank: b, to_bank: 'riyad', amount: amt,
-        fees: +d.get('fe') || 0, reference: (d.get('r') || '').trim() || null, receipt_path: path, note: (d.get('n') || '').trim() || null, created_by: me.id});
-      if(error) throw error; transfers = await loadTransfers(); totals(); toast('تم حفظ التحويل والوصل'); }, 'حفظ');
+    const up = e.target.closest('[data-trup]'); if(!up) return; const b = up.dataset.trup, need = +up.dataset.need || 0;
+    run(up, async () => {
+      const to = new Date(Date.UTC(+period.slice(0, 4), +period.slice(5, 7) + 1, 0)).toISOString().slice(0, 10);
+      const [{data: L, error}, {data: used}] = await Promise.all([
+        sb.from('bank_lines').select('id, txn_date, kind, description, amount, balance, member_id, status').eq('bank', b).gte('txn_date', period).lte('txn_date', to).order('txn_date').order('id'),
+        sb.from('fund_transfers').select('bank_line_id').not('bank_line_id', 'is', null)]);
+      if(error) throw error;
+      const usedIds = new Set((used || []).map(x => x.bank_line_id));
+      // حركات طالعة من الحساب: ما هي دفعة عضو، والرصيد نزل بعدها (لو الرصيد معروف)
+      const cand = (L || []).filter((l, k) => { const pv = k ? (L[k - 1].balance != null ? +L[k - 1].balance : null) : null;
+        return !l.member_id && !usedIds.has(l.id) && (pv == null || l.balance == null || +l.balance < pv); })
+        .sort((x, y) => (Math.abs(+x.amount - need) - Math.abs(+y.amount - need)) || (+y.amount - +x.amount));
+      if(!cand.length) throw new Error(`ما لقيت حركة التحويل في كشف ${BANKS[b]}. ارفع كشف ${BANKS[b]} من صفحة المطابقة أول، وبعدين ارجع هنا.`);
+      const opt = (l, k) => { const diff = Math.round((+l.amount - need) * 100) / 100;
+        return `<label style="display:flex;gap:8px;align-items:flex-start;font-weight:normal;margin:6px 0"><input type="radio" name="l" value="${l.id}" ${k ? '' : 'checked'} required style="width:auto">
+          <span><b>${fmt(l.amount)}</b> ريال · <span dir="ltr">${ymd(l.txn_date)}</span> ${need && !diff ? '<span class="okc">✓ نفس المطلوب</span>' : need ? `<span style="color:#b42318">يختلف عن المطلوب ${fmt(need)} (فرق ${fmt(Math.abs(diff))})</span>` : ''}<br><span class="mut" style="font-size:12px">${esc(l.description || l.kind || '')}</span></span></label>`; };
+      dialog('رفع وصل التحويل', `<p>من ${BANKS[b]} إلى الحساب الرئيسي (${BANKS.riyad}) · ${monthTxt(period)}</p>
+        <p class="mut" style="margin:0">اختر حركة التحويل من كشف ${BANKS[b]}. المبلغ والتاريخ ينسحبون من الكشف.</p>${cand.map(opt).join('')}
+        <label>صورة أو PDF الوصل<input name="f" type="file" accept="image/*,application/pdf" required></label>
+        <div class="g2"><label>رقم المرجع (اختياري)<input name="r" maxlength="60" dir="ltr"></label>
+        <label>تاريخ وصول المبلغ (اختياري)<input name="v" type="date"></label>
+        <label>الرسوم (اختياري)<input name="fe" type="number" step="0.01" min="0"></label>
+        <label>ملاحظة (اختياري)<input name="n" maxlength="200"></label></div>`, async d => {
+        const line = cand.find(l => l.id === +d.get('l')); if(!line) throw new Error('اختر حركة التحويل من الكشف');
+        const path = await uploadTransfer(d.get('f'), period, b);
+        const {error} = await sb.rpc('tw_add_fund_transfer', {p_line: line.id, p_period: period, p_path: path, p_value_date: d.get('v') || null,
+          p_fees: +d.get('fe') || 0, p_reference: (d.get('r') || '').trim() || null, p_note: (d.get('n') || '').trim() || null});
+        if(error) throw error; transfers = await loadTransfers(); totals(); toast(`تم حفظ التحويل ${fmt(line.amount)} من الكشف مع الوصل`); }, 'حفظ');
+    });
   };
   function draw(){
     let last; chips();
