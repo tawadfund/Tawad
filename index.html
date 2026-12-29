@@ -1616,9 +1616,21 @@ const enDigits = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.
 async function ocrReceipt(file, onp){
   await loadLib(OCR_URL);
   const w = await Tesseract.createWorker(['eng', 'ara'], 1, {logger: m => { if(onp && m.status === 'recognizing text') onp(Math.round(m.progress * 100)); }});
-  try{ const {data} = await w.recognize(file);
+  try{ const {data} = await w.recognize(await ocrPrep(file));
     const L = (data.lines && data.lines.length ? data.lines.map(l => l.text) : String(data.text || '').split('\n')).map(x => enDigits(x.normalize('NFKC')).replace(/\s+/g, ' ').trim()).filter(Boolean);
     return imgReceipt(L); } finally { await w.terminate(); }
+}
+// تجهيز الصورة: تكبير الصغيرة، رمادي، وقلب الألوان للوضع الداكن (نص فاتح على خلفية غامقة)
+async function ocrPrep(file){
+  try{
+    const url = URL.createObjectURL(file), img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const k = img.naturalWidth < 1200 ? 2 : 1, c = document.createElement('canvas'); c.width = img.naturalWidth * k; c.height = img.naturalHeight * k;
+    const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    const d = g.getImageData(0, 0, c.width, c.height), px = d.data; let sum = 0;
+    for(let i = 0; i < px.length; i += 4){ const y = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; px[i] = px[i + 1] = px[i + 2] = y; sum += y; }
+    if(sum / (px.length / 4) < 110) for(let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = 255 - px[i];
+    g.putImageData(d, 0, 0); return c;
+  } catch(e){ return file; }
 }
 function imgReceipt(lines){
   if(!lines.length) return null;
@@ -1629,17 +1641,19 @@ function imgReceipt(lines){
   // بدون عنوان «المبلغ» (مثل تطبيق الرياض): أول سطر فيه مبلغ بالهللات، وهو المبلغ الكبير فوق
   const amtLine = () => { for(const x of lines){ if(/\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}/.test(x)) continue; const m = x.match(/-?\s?(?<![\dA-Za-z])(\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?![\d])/); if(m) return +m[0].replace(/[^\d.]/g, ''); } return null; };
   const pad = n => String(n).padStart(2, '0');
-  const okDate = (y, m, d) => { y = +y; if(y < 100) y += 2000; m = +m; d = +d; if(!(m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 2020 && y <= 2100)) return null; return `${y}-${pad(m)}-${pad(d)}`; };
-  const date = x => { let m = x.match(/(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/); if(m) return okDate(m[1], m[2], m[3]);
+  const okDate = (y, m, d) => { const Y = new Date().getFullYear(); if(/^2\d\d$/.test(y)){ y = 2000 + (+y % 100); if(Math.abs(y - Y) > 1) return null; } // «٢٠٢٦» والصفر ما انقرا
+    y = +y; if(y < 100) y += 2000; m = +m; d = +d; if(!(m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 2020 && y <= 2100)) return null; return `${y}-${pad(m)}-${pad(d)}`; };
+  const date = x0 => { const x = /[؀-ۿ]{4,}|[A-Za-z]{3,}/.test(x0) ? x0.replace(/(?<=\d)\.(?=\d{2}\b)/g, '0').replace(/(?<![\d.])\.(?=\d\b)/g, '0') : x0; let m = x.match(/(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/); if(m) return okDate(m[1], m[2], m[3]);
     m = x.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/); if(m) return okDate(m[3], m[2], m[1]);
-    m = x.match(/(\d{1,2})\s*([A-Za-z]{3,}|[؀-ۿ]{4,})\.?,?\s*(\d{4})/); if(m){ const mo = MON[m[2].toLowerCase().slice(0, 3)] || MON[m[2]]; if(mo) return okDate(m[3], mo, m[1]); }
-    m = x.match(/([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})/); if(m){ const mo = MON[m[1].toLowerCase().slice(0, 3)]; if(mo) return okDate(m[3], mo, m[2]); } return null; };
+    const moOf = w => MON[w] || MON[w.replace(/^ال/, '')] || MON[w.toLowerCase().slice(0, 3)];
+    for(const m of x.matchAll(/(\d{1,2})\s*([A-Za-z]{3,}|[؀-ۿ]{4,})\.?,?\s*(\d{4})/g)){ const mo = moOf(m[2]); if(mo){ const r = okDate(m[3], mo, m[1]); if(r) return r; } }
+    for(const m of x.matchAll(/([A-Za-z]{3,}|[؀-ۿ]{4,})\.?\s*(\d{1,2})\s*[.,،]*\s*(\d{4}|2\d\d)(?!\d)/g)){ const mo = moOf(m[1]); if(mo){ const r = okDate(m[3], mo, m[2]); if(r) return r; } } return null; };
   const all = lines.join('\n');
   const amt = near(/Amount|المبلغ|مبلغ|Total|الإجمالي/i, money) || near(/SAR|ر\.?\s?س|ريال/i, money) || amtLine();
   const ymd = near(/Date|التاريخ|تاريخ/i, date) || date(all);
   if(!(amt > 0) || !ymd) return null;
   const today = new Date(); if(new Date(ymd) - today > 3 * 864e5 || today - new Date(ymd) > 400 * 864e5) return null;
-  const ref = near(/Reference|Ref\b|المرجع|مرجع|رقم العملية|Transaction (No|ID)/i, x => (x.match(/[A-Z0-9]{8,30}/gi) || []).find(v => /\d/.test(v) && !/^\d{1,7}$/.test(v))) || (all.match(/\bREF[A-Z0-9]{6,30}\b/i) || all.match(/\b(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{12,30}\b/) || [''])[0];
+  const ref = near(/Reference|Ref\b|المرجع|مرجع|رقم العملية|Transaction (No|ID)/i, x => (x.match(/[A-Z0-9](?:[A-Z0-9-]{6,30})[A-Z0-9]/gi) || []).find(v => /\d/.test(v) && !/^SA\d{6,}/i.test(v) && v.replace(/-/g, '').length >= 8)) || (all.match(/\bREF[A-Z0-9]{6,30}\b/i) || all.match(/\b(?!SA\d)(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{12,30}\b/) || [''])[0];
   const fromAcc = near(/^From\b|\bمن\b|حساب المرسل/i, x => (x.match(/SA\s?\d{2}(?:\s?\d){20}|(?<!\d)\d{14}(?!\d)/) || [''])[0].replace(/\s/g, '')) || '';
   const toAcc = near(/^To\b|\bإلى\b|المستفيد|المستلم/i, x => (x.match(/SA\s?\d{2}(?:\s?\d){20}/) || [''])[0].replace(/\s/g, '')) || '';
   const ben = near(/Beneficiary|المستفيد|المستلم|Recipient/i, x => { const n = x.replace(/[^؀-ۿA-Za-z\s]/g, ' ').replace(/\s+/g, ' ').trim(); return n.length > 4 ? n : null; }) || (() => { // بدون عنوان: سطر اسم عربي من 3 كلمات وأكثر بعد المبلغ
