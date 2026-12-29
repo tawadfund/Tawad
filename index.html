@@ -1610,6 +1610,41 @@ function altKeys(t){ t = String(t || ''); const k = [];
   (t.match(/(?<!\d)\d{13}(?!\d)/g) || []).filter(x => !FUND_ACCS.includes(x)).forEach(x => k.push('riy:' + x));
   return k; }
 // إشعار تحويل واحد (مثل «تفاصيل العملية» من الأهلي): نقرأ الحقول من عناوينها
+// صورة شاشة الحوالة من تطبيق البنك: نقرأها بـ OCR ونطلع المبلغ والتاريخ والمرجع
+const OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+const enDigits = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g, '.').replace(/٬/g, ',');
+async function ocrReceipt(file, onp){
+  await loadLib(OCR_URL);
+  const w = await Tesseract.createWorker(['eng', 'ara'], 1, {logger: m => { if(onp && m.status === 'recognizing text') onp(Math.round(m.progress * 100)); }});
+  try{ const {data} = await w.recognize(file);
+    const L = (data.lines && data.lines.length ? data.lines.map(l => l.text) : String(data.text || '').split('\n')).map(x => enDigits(x.normalize('NFKC')).replace(/\s+/g, ' ').trim()).filter(Boolean);
+    return imgReceipt(L); } finally { await w.terminate(); }
+}
+function imgReceipt(lines){
+  if(!lines.length) return null;
+  const MON = {jan:1, feb:2, mar:3, apr:4, may:5, jun:6, jul:7, aug:8, sep:9, oct:10, nov:11, dec:12, 'يناير':1, 'فبراير':2, 'مارس':3, 'أبريل':4, 'ابريل':4, 'مايو':5, 'يونيو':6, 'يوليو':7, 'أغسطس':8, 'اغسطس':8, 'سبتمبر':9, 'أكتوبر':10, 'اكتوبر':10, 'نوفمبر':11, 'ديسمبر':12};
+  const near = (re, pick) => { for(let k = 0; k < lines.length; k++) if(re.test(lines[k])) for(let j = k; j <= Math.min(k + 2, lines.length - 1); j++){ const v = pick(j === k ? lines[j].replace(re, ' ') : lines[j]); if(v) return v; } return null; };
+  const money = x => { const c = (x.replace(/\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}|\d{1,2}:\d{2}(:\d{2})?/g, ' ').match(/(?<![\dA-Za-z])(?:\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.\d{1,2})?(?![\dA-Za-z])/g) || [])
+      .map(v => +v.replace(/,/g, '')).filter(v => v >= 1 && v < 1e7); return c.length ? c[0] : null; };
+  const pad = n => String(n).padStart(2, '0');
+  const okDate = (y, m, d) => { y = +y; if(y < 100) y += 2000; m = +m; d = +d; if(!(m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 2020 && y <= 2100)) return null; return `${y}-${pad(m)}-${pad(d)}`; };
+  const date = x => { let m = x.match(/(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/); if(m) return okDate(m[1], m[2], m[3]);
+    m = x.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/); if(m) return okDate(m[3], m[2], m[1]);
+    m = x.match(/(\d{1,2})\s*([A-Za-z]{3,}|[؀-ۿ]{4,})\.?,?\s*(\d{4})/); if(m){ const mo = MON[m[2].toLowerCase().slice(0, 3)] || MON[m[2]]; if(mo) return okDate(m[3], mo, m[1]); }
+    m = x.match(/([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})/); if(m){ const mo = MON[m[1].toLowerCase().slice(0, 3)]; if(mo) return okDate(m[3], mo, m[2]); } return null; };
+  const all = lines.join('\n');
+  const amt = near(/Amount|المبلغ|مبلغ|Total|الإجمالي/i, money) || near(/SAR|ر\.?\s?س|ريال/i, money);
+  const ymd = near(/Date|التاريخ|تاريخ/i, date) || date(all);
+  if(!(amt > 0) || !ymd) return null;
+  const today = new Date(); if(new Date(ymd) - today > 3 * 864e5 || today - new Date(ymd) > 400 * 864e5) return null;
+  const ref = near(/Reference|Ref\b|المرجع|مرجع|رقم العملية|Transaction (No|ID)/i, x => (x.match(/[A-Z0-9]{8,30}/gi) || []).find(v => /\d/.test(v) && !/^\d{1,7}$/.test(v))) || '';
+  const fromAcc = near(/^From\b|\bمن\b|حساب المرسل/i, x => (x.match(/SA\s?\d{2}(?:\s?\d){20}|(?<!\d)\d{14}(?!\d)/) || [''])[0].replace(/\s/g, '')) || '';
+  const toAcc = near(/^To\b|\bإلى\b|المستفيد|المستلم/i, x => (x.match(/SA\s?\d{2}(?:\s?\d){20}/) || [''])[0].replace(/\s/g, '')) || '';
+  const ben = near(/Beneficiary|المستفيد|المستلم|Recipient/i, x => { const n = x.replace(/[^؀-ۿA-Za-z\s]/g, ' ').replace(/\s+/g, ' ').trim(); return n.length > 4 ? n : null; }) || '';
+  const key = /^SA\d{22}$/.test(fromAcc) ? 'iban:' + fromAcc : fromAcc ? 'acc:' + fromAcc : null;
+  return {txn_date: ymd, kind: 'إشعار تحويل', description: ['إشعار تحويل (صورة)', fromAcc && 'من ' + fromAcc, toAcc && 'إلى ' + toAcc, ben && 'المستفيد ' + ben, ref && 'مرجع ' + ref].filter(Boolean).join(' · '),
+    amount: Math.round(amt * 100) / 100, balance: null, sender_key: key, period: periodOf(ymd) + '-01', ref, ben, img: true};
+}
 function pdfReceipt(items){
   const P = items.filter(i => i.p === 1), lines = [];
   P.slice().sort((a, b) => b.y - a.y || a.x - b.x).forEach(i => { const L = lines.find(l => Math.abs(l.y - i.y) <= 3); if(L) L.it.push(i); else lines.push({y: i.y, it: [i]}); });
@@ -1899,8 +1934,8 @@ async function viewRecon(){
 async function claimCard(m, loan){
   const {data: cl} = await sb.from('transfer_claims').select('*').eq('member_id', m.id).order('created_at', {ascending:false}).limit(12);
   const CST = {pending: '<span class="chip wait">قيد المطابقة</span>', approved: '<span class="chip okc">✓ معتمد</span>', review: '<span class="chip wait">للمراجعة</span>', rejected: '<span class="chip bad">مرفوض</span>'};
-  return `<div class="card"><h2>سجّل تحويلك</h2><p class="mut">ارفع إشعار التحويل مثل ما ينزل من تطبيق البنك (PDF). المنصة تقرأ المبلغ وتقسمه: الاشتراك أول (وأي اشتراك متأخر عليك)، والباقي قسط القرض. راجع التقسيم واعتمده، وبعدها ينطابق مع كشف البنك.</p>
-    <form id="clF"><label>إشعار التحويل (PDF من البنك)<input type="file" name="f" accept="application/pdf,.pdf" required></label>
+  return `<div class="card"><h2>سجّل تحويلك</h2><p class="mut">ارفع إشعار التحويل مثل ما ينزل من تطبيق البنك (PDF)، أو صورة الشاشة (سكرين شوت) للحوالة إذا التطبيق ما يطلع PDF. المنصة تقرأ المبلغ وتقسمه: الاشتراك أول (وأي اشتراك متأخر عليك)، والباقي قسط القرض. راجع التقسيم واعتمده، وبعدها ينطابق مع كشف البنك.</p>
+    <form id="clF"><label>إشعار التحويل (PDF أو صورة الشاشة من تطبيق البنك)<input type="file" name="f" accept="application/pdf,.pdf,image/*" required></label>
     <div id="clBox"></div><button class="pri" id="clGo" disabled>اعتماد وإرسال</button></form>
     ${(cl||[]).length ? `<table class="stack" style="margin-top:12px"><thead><tr><th>الشهر</th><th class="n">اشتراك</th><th class="n">قسط</th><th>الحالة</th></tr></thead><tbody>${cl.map(c => `<tr><td>${monthTxt(c.period)}</td><td class="n">${fmt(+c.sub_amount)}</td><td class="n">${fmt(+c.inst_amount)}</td><td>${CST[c.status] || esc(c.status)}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
 }
@@ -1909,17 +1944,22 @@ function bindClaim(m, loan){
   let cur = null; const box = $('clBox'), go = $('clGo');
   const fail = t => { cur = null; go.disabled = true; box.innerHTML = `<p style="color:var(--bad)">${t}</p>`; };
   f.f.onchange = async () => { const file = f.f.files[0]; cur = null; go.disabled = true; if(!file) { box.innerHTML = ''; return; }
-    if(!/pdf/i.test(file.type) && !/\.pdf$/i.test(file.name)) return fail('ارفع الإشعار PDF من تطبيق البنك، مو صورة أو سكرين شوت.');
-    box.innerHTML = '<p class="mut">جارٍ قراءة الإشعار…</p>';
-    let r; try{ const rows = await parsePdfStatement(file); r = rows.length === 1 && rows[0].kind === 'إشعار تحويل' ? rows[0] : null; } catch(e){ r = null; }
-    if(!r) return fail('ما قدرنا نقرأ الإشعار. لازم يكون إشعار تحويل واحد (PDF) من البنك نفسه، مو كشف حساب ولا صورة.');
+    const isImg = /^image\//i.test(file.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name), isPdf = /pdf/i.test(file.type) || /\.pdf$/i.test(file.name);
+    if(!isImg && !isPdf) return fail('ارفع الإشعار PDF من تطبيق البنك أو صورة الشاشة للحوالة.');
+    if(file.size > 10*1024*1024) return fail('حجم الملف أكبر من 10 ميجا.');
+    box.innerHTML = `<p class="mut">${isImg ? 'جارٍ قراءة الصورة… أول مرة ممكن تاخذ دقيقة' : 'جارٍ قراءة الإشعار…'}</p>`;
+    let r; try{ if(isImg) r = await ocrReceipt(file, pc => { if(f.f.files[0] === file) box.innerHTML = `<p class="mut">جارٍ قراءة الصورة… ${pc}%</p>`; });
+      else { const rows = await parsePdfStatement(file); r = rows.length === 1 && rows[0].kind === 'إشعار تحويل' ? rows[0] : null; } } catch(e){ r = null; }
+    if(f.f.files[0] !== file) return;
+    if(!r) return fail(isImg ? 'ما قدرنا نقرأ المبلغ والتاريخ من الصورة. صوّر شاشة الحوالة كاملة وواضحة (فيها المبلغ والتاريخ ورقم المرجع)، أو ارفع PDF.' : 'ما قدرنا نقرأ الإشعار. لازم يكون إشعار تحويل واحد (PDF) من البنك نفسه، مو كشف حساب.');
     const period = r.period, {data: sp, error} = await sb.rpc('tw_claim_split', {p_period: period, p_amount: r.amount});
     if(error) return fail(/function|schema cache/.test(error.message || '') ? 'التسجيل بالإشعار يتحدث الحين، جرب بعد شوي.' : errMsg(error));
     cur = {r, sp, period, acc: (r.sender_key || '').replace(/^\w+:/, '')};
     const pre = sp.i > 0 && !sp.loan;
     box.innerHTML = `<div class="rules" style="margin:8px 0"><b>${fmt(r.amount)} ريال</b> · ${esc(r.txn_date)} · عن شهر ${monthTxt(period)}${r.ref ? ` · مرجع <span dir="ltr">${esc(r.ref)}</span>` : ''}${cur.acc ? `<br><span class="mut">من حساب <span dir="ltr">${esc(cur.acc)}</span></span>` : ''}
       <br>اشتراك <b>${fmt(sp.s)}</b>${+sp.arrears > 0 ? ` <span class="mut">(منها متأخرات اشتراك ${fmt(Math.min(+sp.arrears, sp.s))})</span>` : ''} · قسط <b>${fmt(sp.i)}</b>${pre ? ' <span class="mut">(قسط مقدم، ينربط بقرضك أول ما ينصرف)</span>' : ''}
-      ${!sp.loan && !sp.open && r.amount > SUB ? '<br><span class="mut">ما عليك قرض، فالمبلغ كله انحسب اشتراك.</span>' : ''}</div>`;
+      ${!sp.loan && !sp.open && r.amount > SUB ? '<br><span class="mut">ما عليك قرض، فالمبلغ كله انحسب اشتراك.</span>' : ''}${r.ben ? `<br><span class="mut">المستفيد: ${esc(r.ben)}</span>` : ''}
+      ${r.img ? '<br><b>قريناها من الصورة: تأكد إن المبلغ والتاريخ نفس اللي في الصورة.</b> <span class="mut">لو فيه غلط لا تعتمد، وصوّرها أوضح أو تواصل مع الإدارة.</span>' : ''}</div>`;
     go.disabled = false; };
   f.onsubmit = e => { e.preventDefault(); if(!cur) return; run(e.submitter, async () => {
     const file = f.f.files[0], receipt = await upload(file, `${m.id}/receipts/${cur.period.slice(0, 7)}`);
