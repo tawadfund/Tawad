@@ -548,6 +548,17 @@ async function memberPage(m, self){
     <div class="kpi key"><span class="mut">الحد الائتماني (${LOAN_MULT} أضعاف المدفوع، حده الأعلى ${fmt(LOAN_CAP)})</span><b>${fmt(limit)}</b></div>
     <div class="kpi"><span class="mut">رصيد القرض الحالي</span><b>${fmt(bal)}</b></div>
     <div class="kpi"><span class="mut">المتاح ${self ? 'لي' : 'له'}</span><b>${fmt(avail)}</b></div></div>`;
+  // خلاصة الوضع تحت المربع الأخضر: كم متأخر من الاشتراكات ومن أقساط القرض، من نفس حساب الاستحقاق
+  if(el && (!m.status || m.status === 'active')){
+    const lateI = +el.late || 0, inst = active ? +active.installment || 0 : 0, nI = inst > 0 ? Math.ceil(lateI / inst - 1e-9) : 0, nS = +el.arrears_months || Math.ceil(arr / SUB);
+    const cnt = (n, one, two, few) => n === 1 ? one + " واحد" : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${one}`;
+    const k = self ? 'ك' : 'ه', ok = t => `<span class="chip">${t}</span>`, bad = (a, n) => `<span class="chip bad">متأخر ${fmt(a)} ريال${n ? ' · ' + n : ''}</span>`;
+    const subL = arr > 0.01 ? bad(arr, cnt(nS, 'شهر', 'شهرين', 'أشهر')) : ok('ما علي' + k + ' متأخر');
+    const insL = !active ? ok('ما علي' + k + ' قرض قائم') : lateI > 0.01 ? bad(lateI, nI ? cnt(nI, 'قسط', 'قسطين', 'أقساط') : '') : ok('منتظم، ما علي' + k + ' متأخر');
+    h += `<div class="card" style="padding:12px 16px"><h2 style="margin:0 0 6px">وضع${k} الحين</h2>
+      <div class="row sp" style="padding:4px 0"><span>الاشتراكات</span>${subL}</div>
+      <div class="row sp" style="padding:4px 0;border-top:1px solid var(--line)"><span>أقساط القرض</span>${insL}</div></div>`;
+  }
   if(arr > 0.01) h += `<div class="rules">المتاح = الحد الائتماني <b>${fmt(limit)}</b> − متأخرات اشتراك من شهر الانضمام <b>${fmt(arr)}</b> (${Math.ceil(arr / SUB)} شهر)${bal > 0 ? ` − رصيد القرض الحالي <b>${fmt(bal)}</b>` : ''} = <b>${fmt(avail)}</b></div>`;
   if(why.length && (!m.status || m.status === 'active')) h += `<div class="rules" style="border:1px solid #efc9c6"><b>${self ? 'ما تقدر تطلب قرض الحين' : 'ما يستحق قرض الحين'}:</b><ul>${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>`;
   const feeTx = (tx||[]).filter(t => t.kind==='fee' && !t.loan_id);
