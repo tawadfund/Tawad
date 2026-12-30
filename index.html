@@ -1647,14 +1647,18 @@ async function ocrPrep(file){
     g.putImageData(d, 0, 0); return c;
   } catch(e){ return file; }
 }
+// رمز الريال الجديد (﷼ الجديد U+20C1) يطلع في OCR كأنه «4» أو «4£» أو «#» قبل المبلغ، ونقطة الآلاف أحياناً تنقرا نقطة
+const curFix = x => String(x).replace(/[\u20C1\uFDFC]|\bSAR\b|ر\.?\s?س|ريال/g, ' ')
+  .replace(/(^|\s)(?:4\s?[^\w\s.,]{1,2}|[^\w\s.,\-]{1,2}|4)\s+(?=\d{1,3}(?:[,.]\d{3})*(?:[.,]\d{2})\b)/g, '$1 ')
+  .replace(/(?<![\d.,])(\d{1,3})((?:\.\d{3})+)\.(\d{2})(?![\d])/g, (m, a, b, c) => a + b.replace(/\./g, ',') + '.' + c);
 function imgFields(lines){
   if(!lines.length) return {};
   const MON = {jan:1, feb:2, mar:3, apr:4, may:5, jun:6, jul:7, aug:8, sep:9, oct:10, nov:11, dec:12, 'يناير':1, 'فبراير':2, 'مارس':3, 'أبريل':4, 'ابريل':4, 'مايو':5, 'يونيو':6, 'يوليو':7, 'أغسطس':8, 'اغسطس':8, 'سبتمبر':9, 'أكتوبر':10, 'اكتوبر':10, 'نوفمبر':11, 'ديسمبر':12};
   const near = (re, pick) => { for(let k = 0; k < lines.length; k++) if(re.test(lines[k])) for(let j = k; j <= Math.min(k + 2, lines.length - 1); j++){ const v = pick(j === k ? lines[j].replace(re, ' ') : lines[j]); if(v) return v; } return null; };
-  const money = x => { const c = (x.replace(/\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}|\d{1,2}:\d{2}(:\d{2})?/g, ' ').match(/(?<![\dA-Za-z])(?:\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.\d{1,2})?(?![\dA-Za-z])/g) || [])
+  const money = x => { x = curFix(x); const c = (x.replace(/\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}|\d{1,2}:\d{2}(:\d{2})?/g, ' ').match(/(?<![\dA-Za-z])(?:\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.\d{1,2})?(?![\dA-Za-z])/g) || [])
       .filter(v => +v.replace(/,/g, '') >= 1 && +v.replace(/,/g, '') < 1e7); const best = c.find(v => /[.,]/.test(v)) || c[0]; return best ? +best.replace(/,/g, '') : null; };
   // بدون عنوان «المبلغ» (مثل تطبيق الرياض): أول سطر فيه مبلغ بالهللات، وهو المبلغ الكبير فوق
-  const amtLine = () => { for(const x of lines){ if(/\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}/.test(x)) continue; const m = x.match(/-?\s?(?<![\dA-Za-z])(\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?![\d])/); if(m) return +m[0].replace(/[^\d.]/g, ''); } return null; };
+  const amtLine = () => { for(const x of lines.map(curFix)){ if(/\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}/.test(x)) continue; const m = x.match(/-?\s?(?<![\dA-Za-z])(\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?![\d])/); if(m) return +m[0].replace(/[^\d.]/g, ''); } return null; };
   const pad = n => String(n).padStart(2, '0');
   const okDate = (y, m, d) => { const Y = new Date().getFullYear(); if(/^2\d\d$/.test(y)){ y = 2000 + (+y % 100); if(Math.abs(y - Y) > 1) return null; } // «٢٠٢٦» والصفر ما انقرا
     y = +y; if(y < 100) y += 2000; m = +m; d = +d; if(!(m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 2020 && y <= 2100)) return null; return `${y}-${pad(m)}-${pad(d)}`; };
@@ -1679,7 +1683,10 @@ function imgFields(lines){
 // نجمع قراءتين: عربي+إنجليزي للعناوين والأسماء، وإنجليزي بس للأرقام (يقرا الأرقام أدق)
 function imgReceipt(linesA, linesE = []){
   const a = imgFields(linesA), e = imgFields(linesE);
-  const amt = e.amt || a.amt, ymd = a.ymd || e.ymd, ref = e.ref || a.ref || '', fromAcc = a.fromAcc || e.fromAcc || '', toAcc = a.toAcc || e.toAcc || '', ben = a.ben || e.ben || '';
+  const dg = v => String(Math.round(v * 100)), A1 = a.amt, E1 = e.amt;
+  // القراءتين تختلف بـ «4» زايدة قدام المبلغ (رمز الريال): ناخذ الأصغر. وقراءة صغيرة جداً (رقم واحد) ما نعتمد عليها
+  const amt = A1 && E1 && A1 !== E1 && (dg(A1) === '4' + dg(E1) || dg(E1) === '4' + dg(A1) || (dg(A1).startsWith('4') && dg(A1).slice(1) === dg(E1)) || (dg(E1).startsWith('4') && dg(E1).slice(1) === dg(A1))) ? Math.min(A1, E1)
+    : E1 && E1 < 10 && A1 >= 10 ? A1 : E1 || A1, ymd = a.ymd || e.ymd, ref = e.ref || a.ref || '', fromAcc = a.fromAcc || e.fromAcc || '', toAcc = a.toAcc || e.toAcc || '', ben = a.ben || e.ben || '';
   if(!(amt > 0)) return null;
   const key = /^SA\d{22}$/.test(fromAcc) ? 'iban:' + fromAcc : fromAcc ? 'acc:' + fromAcc : null;
   return {txn_date: ymd || null, kind: 'إشعار تحويل', description: ['إشعار تحويل (صورة)', fromAcc && 'من ' + fromAcc, toAcc && 'إلى ' + toAcc, ben && 'المستفيد ' + ben, ref && 'مرجع ' + ref].filter(Boolean).join(' · '),
@@ -1840,7 +1847,7 @@ async function viewRecon(){
   const unknown = lines.filter(l => !memOf(l) && l.status === 'new');
   const rows = Object.entries(groups).map(([id, L]) => { id = +id; const m = byId[id] || {id, full_name: '؟'};
     const total = L.reduce((a, l) => a + +l.amount, 0), r = rec[id] || {s:0, i:0}, R = Math.round((total - r.s - r.i)*100)/100;
-    const c = claims.find(c => c.member_id === id && c.status !== 'approved');
+    const c = claims.find(c => c.member_id === id && c.status === 'pending');
     const match = !!c && Math.abs(claimSum(c) - total) < 0.01;
     const spClaim = c ? {s: Math.max(0, +c.sub_amount - r.s), i: Math.max(0, +c.inst_amount - r.i)} : null;
     const sp = match ? {...spClaim} : splitRule(R, r.s, subsBy[id] || 0, rcMonth, !!loanOf(id), !!openOf(id));
@@ -1866,6 +1873,7 @@ async function viewRecon(){
   if(autoList.length){ await doApprove(autoList); toast(`اعتمدنا تلقائياً ${autoList.length} عضو: مطالباتهم تطابق كشف البنك`); return viewRecon(); }
   const ready = rows.filter(x => x.st === 'ready'), lineMembers = new Set(rows.map(x => x.m.id));
   const review = claims.filter(c => c.status === 'pending' && !lineMembers.has(c.member_id) && (byId[c.member_id]?.bank === rcBank));
+  const wrong = claims.filter(c => c.status === 'review' && (!byId[c.member_id]?.bank || byId[c.member_id].bank === rcBank));
   const silent = (ms||[]).filter(m => (!m.status || m.status === 'active') && m.bank === rcBank && !lineMembers.has(m.id) && !rec[m.id] && !claims.some(c => c.member_id === m.id));
   const tot = lines.reduce((a, l) => a + +l.amount, 0);
   const opts = (ms||[]).filter(m => !m.status || m.status === 'active').slice().sort(bankSort).map(m => `<option value="${m.id}">${m.member_no ?? ''} — ${esc(m.full_name)}${m.bank ? ' · ' + BANKS[m.bank] : ''}</option>`).join('');
@@ -1885,7 +1893,7 @@ async function viewRecon(){
   <div class="kpis"><div class="kpi"><span class="mut">حركات الكشف لهالشهر</span><b>${lines.length} · ${fmt(tot)}</b></div>
     <div class="kpi key"><span class="mut">جاهز للاعتماد</span><b>${ready.length}</b></div>
     <div class="kpi"><span class="mut">ما نعرف صاحبها</span><b style="${unknown.length ? 'color:#b42318' : ''}">${unknown.length}</b></div>
-    <div class="kpi"><span class="mut">مطالبات للمراجعة</span><b style="${review.length ? 'color:#b42318' : ''}">${review.length}</b></div></div>
+    <div class="kpi"><span class="mut">مطالبات للمراجعة</span><b style="${review.length + wrong.length ? 'color:#b42318' : ''}">${review.length + wrong.length}</b></div></div>
   ${internal.length ? `<div class="rules">تحويلات من حسابات الصندوق الثانية (${internal.length}) بمجموع <b>${fmt(internal.reduce((a, l) => a + +l.amount, 0))}</b>: ${internal.map(l => `${esc(l.txn_date.slice(5))}: ${fmt(l.amount)}`).join(' · ')}. ما تنحسب اشتراكات لأنها انحسبت في كشف الحساب اللي جات منه.</div>` : ''}
   ${auto ? `<div class="rules">ربطنا ${auto} حركة تلقائياً من مطالبات الأعضاء، وانحفظ المحوّل للشهور الجاية.</div>` : ''}
   ${unknown.length ? `<div class="card highlight"><h2>حركات ما نعرف صاحبها (${unknown.length})</h2><p class="mut">اختر العضو مرة وحدة، والمنصة تحفظ المحوّل وتطابقه بروحها الشهور الجاية.</p>
@@ -1908,6 +1916,11 @@ async function viewRecon(){
       <td>${mLink(c.member_id, byId[c.member_id]?.full_name)}<br><span class="mut" style="font-size:12px">${c.transfer_date ? esc(c.transfer_date) + ' · ' : ''}${c.from_account ? 'من ' + esc(c.from_account) : ''}</span></td>
       <td class="n">${fmt(c.sub_amount)}</td><td class="n">${fmt(c.inst_amount)}</td><td>${esc(c.ref || '—')}${c.receipt_path ? ` · <a href="#" data-doc="${esc(c.receipt_path)}">الإشعار</a>` : ''}</td>
       <td><div class="row"><button type="button" data-cok="${c.id}">اعتماد يدوي</button><button type="button" data-cno="${c.id}">رفض</button></div></td></tr>`).join('')}</tbody></table></div>` : ''}
+  ${wrong.length ? `<div class="card" style="border-color:#efc9c6"><h2>العضو يقول المبلغ المقروء غلط (${wrong.length})</h2><p class="mut">افتح الإشعار، اكتب المبلغ الصحيح واعتمده، وبعدها يتطابق مع كشف البنك عادي.</p><table class="stack"><thead><tr><th>العضو</th><th class="n">قرته المنصة</th><th class="n">العضو كتب</th><th>المبلغ الصحيح</th></tr></thead><tbody>${wrong.map(c => `<tr>
+      <td>${mLink(c.member_id, byId[c.member_id]?.full_name)}<br><span class="mut" style="font-size:12px">${c.transfer_date ? esc(c.transfer_date) : ''}${c.receipt_path ? ` · <a href="#" data-doc="${esc(c.receipt_path)}">الإشعار</a>` : ''}</span></td>
+      <td class="n">${c.read_amount != null ? fmt(c.read_amount) : '—'}</td><td class="n">${c.member_amount != null ? fmt(c.member_amount) : '—'}</td>
+      <td><input data-wamt="${c.id}" type="number" min="1" step="0.01" inputmode="decimal" value="${c.member_amount != null ? +c.member_amount : ''}" style="max-width:120px;margin:0">
+        <div class="row" style="margin-top:6px"><button type="button" class="pri" data-wok="${c.id}" style="min-height:36px">اعتماد المبلغ</button><button type="button" data-cno="${c.id}" style="min-height:36px">رفض</button></div></td></tr>`).join('')}</tbody></table></div>` : ''}
   ${silent.length ? `<div class="card"><h2>ما وصل منهم شي (${silent.length})</h2><p>${silent.map(m => `${m.member_no ?? ''} ${mLink(m.id, m.full_name)}`).join(' · ')}</p></div>` : ''}`;
 
   $('rcM').onchange = e => { rcMonth = e.target.value || rcMonth; render(); };
@@ -1950,6 +1963,10 @@ async function viewRecon(){
   bindDocs($('view'));
   document.querySelectorAll('[data-cno]').forEach(b => b.onclick = () => dialog('رفض المطالبة', '<p>متأكد؟ العضو بيشوفها مرفوضة.</p>', async () => {
     const {error} = await sb.from('transfer_claims').update({status: 'rejected', decided_by: me.id, decided_at: new Date().toISOString()}).eq('id', +b.dataset.cno); if(error) throw error; render(); }, 'رفض'));
+  document.querySelectorAll('[data-wok]').forEach(b => b.onclick = () => run(b, async () => {
+    const v = +document.querySelector(`[data-wamt="${b.dataset.wok}"]`).value; if(!(v > 0)) throw new Error('اكتب المبلغ الصحيح من الإشعار');
+    const {error} = await sb.rpc('tw_claim_fix', {p_claim: +b.dataset.wok, p_amount: v}); if(error) throw error;
+    toast('تعدّل المبلغ، وبينطابق مع كشف البنك'); render(); }));
   document.querySelectorAll('[data-cok]').forEach(b => b.onclick = () => { const c = claims.find(x => x.id === +b.dataset.cok), l = loanOf(c.member_id);
     dialog('اعتماد يدوي', `<p>بيتسجل لـ <b>${esc(byId[c.member_id]?.full_name)}</b> اشتراك ${fmt(c.sub_amount)} وقسط ${fmt(c.inst_amount)} عن ${monthTxt(period)}، بدون ما يكون في الكشف. تأكد إن المبلغ وصل.</p>`, async () => {
       const tr = []; if(+c.sub_amount) tr.push({member_id: c.member_id, period, kind: 'subscription', amount: +c.sub_amount, loan_id: null, created_by: me.id, note: 'مطالبة عضو — اعتماد يدوي'});
@@ -1977,7 +1994,7 @@ async function claimCard(m, loan){
   return `<div class="card"><h2>سجّل تحويلك</h2><p class="mut">ارفع إشعار التحويل مثل ما ينزل من تطبيق البنك (PDF)، أو صورة الشاشة (سكرين شوت) للحوالة إذا التطبيق ما يطلع PDF. المنصة تقرأ المبلغ وتقسمه: الاشتراك أول (وأي اشتراك متأخر عليك)، والباقي قسط القرض. راجع التقسيم واعتمده، وبعدها ينطابق مع كشف البنك.</p>
     <form id="clF"><label>إشعار التحويل (PDF أو صورة الشاشة من تطبيق البنك)<input type="file" name="f" accept="application/pdf,.pdf,image/*" required></label>
     <div id="clBox"></div><button class="pri" id="clGo" disabled>اعتماد وإرسال</button></form>
-    ${(cl||[]).length ? `<table class="stack" style="margin-top:12px"><thead><tr><th>الشهر</th><th class="n">اشتراك</th><th class="n">قسط</th><th>الحالة</th></tr></thead><tbody>${cl.map(c => `<tr><td>${monthTxt(c.period)}</td><td class="n">${fmt(+c.sub_amount)}</td><td class="n">${fmt(+c.inst_amount)}</td><td>${CST[c.status] || esc(c.status)}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
+    ${(cl||[]).length ? `<table class="stack" style="margin-top:12px"><thead><tr><th>الشهر</th><th class="n">اشتراك</th><th class="n">قسط</th><th>الحالة</th></tr></thead><tbody>${cl.map(c => `<tr><td>${monthTxt(c.period)}</td><td class="n">${c.status === 'review' && !+c.sub_amount && !+c.inst_amount ? '—' : fmt(+c.sub_amount)}</td><td class="n">${c.status === 'review' && !+c.sub_amount && !+c.inst_amount ? '—' : fmt(+c.inst_amount)}</td><td>${CST[c.status] || esc(c.status)}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
 }
 function bindClaim(m, loan){
   const f = $('clF'); if(!f) return;
@@ -2003,13 +2020,30 @@ function bindClaim(m, loan){
     if(error) return fail(/function|schema cache/.test(error.message || '') ? 'التسجيل بالإشعار يتحدث الحين، جرب بعد شوي.' : errMsg(error));
     cur = {r, sp, period, acc: (r.sender_key || '').replace(/^\w+:/, '')};
     const pre = sp.i > 0 && !sp.loan;
+    // حماية: مبلغ أكبر من 3 أضعاف المستحق (اشتراك الشهر + المتأخر + قسط) يحتاج تأكيد من العضو، أو يرسله للإدارة تراجعه
+    const due = SUB + Math.max(0, +sp.arrears || 0) + (loan ? +loan.installment || 0 : 0);
+    const odd = r.amount > Math.max(due * 3, 5000);
     box.innerHTML = `<div class="rules" style="margin:8px 0"><b>${fmt(r.amount)} ريال</b> · ${esc(r.txn_date)} · عن شهر ${monthTxt(period)}${r.ref ? ` · مرجع <span dir="ltr">${esc(r.ref)}</span>` : ''}${cur.acc ? `<br><span class="mut">من حساب <span dir="ltr">${esc(cur.acc)}</span></span>` : ''}
       <br>اشتراك <b>${fmt(sp.s)}</b>${+sp.arrears > 0 ? ` <span class="mut">(منها متأخرات اشتراك ${fmt(Math.min(+sp.arrears, sp.s))})</span>` : ''} · قسط <b>${fmt(sp.i)}</b>${pre ? ' <span class="mut">(قسط مقدم، ينربط بقرضك أول ما ينصرف)</span>' : ''}
       ${!sp.loan && !sp.open && r.amount > SUB ? '<br><span class="mut">ما عليك قرض، فالمبلغ كله انحسب اشتراك.</span>' : ''}${r.ben ? `<br><span class="mut">المستفيد: ${esc(r.ben)}</span>` : ''}
       ${r.img ? '<br><b>قريناها من الصورة: تأكد إن المبلغ والتاريخ نفس اللي في الصورة.</b> <span class="mut">لو فيه غلط لا تعتمد، وصوّرها أوضح أو تواصل مع الإدارة.</span>' : ''}
-      ${r.pickedDate ? `<br><label style="margin-top:6px">تاريخ التحويل<input type="date" id="clD" value="${esc(r.txn_date)}"></label>` : ''}</div>`;
+      ${r.pickedDate ? `<br><label style="margin-top:6px">تاريخ التحويل<input type="date" id="clD" value="${esc(r.txn_date)}"></label>` : ''}</div>
+      ${odd ? `<div class="rules" style="margin:8px 0;border:1px solid #efc9c6"><b style="color:var(--bad)">المبلغ ${fmt(r.amount)} ريال أكبر بكثير من المستحق عليك (حوالي ${fmt(due)} ريال).</b><br>غالباً انقرا غلط من الصورة. إذا المبلغ غلط اضغط «المبلغ غير صحيح» تحت.
+        <label style="display:flex;gap:10px;align-items:center;margin-top:6px;color:var(--ink)"><input type="checkbox" id="clSure" style="width:22px;min-height:22px;margin:0"> المبلغ صحيح، نفس اللي في الصورة</label></div>` : ''}
+      <button type="button" id="clWrong" style="margin:4px 0 8px">المبلغ غير صحيح</button><div id="clRev"></div>`;
     if(r.pickedDate) $('clD').onchange = () => { const v = $('clD').value; if(v) showSplit({...r, txn_date: v, period: periodOf(v) + '-01'}); };
-    go.disabled = false; };
+    if(odd) $('clSure').onchange = e => { go.disabled = !e.target.checked; };
+    $('clWrong').onclick = () => { go.disabled = true; $('clWrong').remove();
+      $('clRev').innerHTML = `<div class="rules" style="margin:0 0 8px">الإشعار بيوصل للإدارة يراجعونه ويعدلون المبلغ، وما ينعتمد قبل مراجعتهم.
+        <label style="margin-top:6px">المبلغ الصحيح (اختياري)<input id="clAmt" type="number" min="1" step="0.01" inputmode="decimal" placeholder="مثل 2000"></label>
+        <button type="button" class="pri" id="clSendRev">أرسله للإدارة تراجعه</button></div>`;
+      $('clSendRev').onclick = e => run(e.target, async () => { const file = f.f.files[0]; if(!file || !cur) return;
+        const v = +$('clAmt').value, receipt = await upload(file, `${m.id}/receipts/${cur.period.slice(0, 7)}`);
+        const {error} = await sb.from('transfer_claims').insert({member_id: m.id, period: cur.period, status: 'review', receipt_amount: cur.r.amount, read_amount: cur.r.amount, member_amount: v > 0 ? v : null,
+          sub_amount: 0, inst_amount: 0, ref: cur.r.ref || null, from_account: cur.acc || null, transfer_date: cur.r.txn_date, receipt_path: receipt});
+        if(error) throw /transfer_claims_ref_uq|duplicate key/.test(error.message || '') ? new Error('هذا الإشعار مسجل من قبل') : error;
+        toast('وصل للإدارة، بيراجعونه ويعدلون المبلغ'); render(); }); };
+    go.disabled = odd; };
   f.onsubmit = e => { e.preventDefault(); if(!cur) return; run(e.submitter, async () => {
     const file = f.f.files[0], receipt = await upload(file, `${m.id}/receipts/${cur.period.slice(0, 7)}`);
     const {error} = await sb.from('transfer_claims').insert({member_id: m.id, period: cur.period, sub_amount: cur.sp.s, inst_amount: cur.sp.i, receipt_amount: cur.r.amount,
