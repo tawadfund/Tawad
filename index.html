@@ -1763,11 +1763,12 @@ async function parseStatement(file){
   }
   return out;
 }
-// تقسيم المبلغ: الاشتراك أول (250 لهالشهر + أي متأخرات اشتراك)، والباقي قسط. ما عنده قرض ولا طلب قائم: الباقي اشتراك مقدم.
-// نفس قاعدة السيرفر tw_split ودالة الكشوفات التلقائية
+// تقسيم المبلغ: الاشتراك ياخذ المستحق فعلاً بس (لين هالشهر، شامل المتأخرات)، والباقي قسط القرض القائم.
+// ما عليه مستحق اشتراك وعنده قرض: كله قسط. ما عنده قرض ولا طلب قائم: الباقي اشتراك مقدم.
+// نفس قاعدة السيرفر tw_split
 function splitRule(R, recS, subsUpTo, ymStr, hasLoan, hasOpen){
   if(!(R > 0)) return {s:0, i:0};
-  const need = Math.max(0, SUB - recS, expectedSubs(ymStr) - subsUpTo);
+  const need = Math.max(0, expectedSubs(ymStr) - subsUpTo);
   let s = Math.min(R, need), i = Math.round((R - s)*100)/100;
   if(i > 0 && !hasLoan && !hasOpen){ s = Math.round((s + i)*100)/100; i = 0; }
   return {s, i};
