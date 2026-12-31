@@ -1813,6 +1813,47 @@ function bindMonthCard(period){
 async function lockedNote(period){ const {data: lk, error} = await sb.rpc('tw_locked', {p: period}); if(error || !lk) return '';
   const {data: fo} = await sb.rpc('tw_first_open', {p: period}); return `<p class="bad" style="color:var(--bad)">${ymTxt(period)} مقفل، لذا ستُسجَّل في <b>${ymTxt(fo)}</b> كتصحيح.</p>`; }
 
+// ---------- ضوابط: لا تحويل يضيع ولا يتكرر ----------
+let chkCache = [];
+function claimManual(c, name, period){
+  const go = force => dialog(force ? 'اعتماد رغم التنبيه' : 'اعتماد يدوي', force
+      ? `<p>${esc(force)}</p><label>سبب الاعتماد رغم التنبيه (يُحفظ مع القيد)<input name="r" required></label>`
+      : `<p>سيُسجَّل لـ <b>${esc(name)}</b> اشتراك ${fmt(c.sub_amount)} وقسط ${fmt(c.inst_amount)} عن ${monthTxt(c.period || period)}، دون وجوده في الكشف. المنصة تتأكد قبل الحفظ إن المبلغ ما هو مسجل من كشف البنك أو ملف الإقفال.</p>`,
+    async d => { const {error} = await sb.rpc('tw_claim_approve_manual', {p_claim: c.id, p_force_reason: force ? d.get('r') : null});
+      if(error){ if(!force && !/غير مصرح|ليس بانتظار|غير موجود|الرصيد الافتتاحي/.test(error.message || '')){ setTimeout(() => go(error.message), 0); return; } throw error; }
+      toast('تم الاعتماد'); render(); }, force ? 'اعتماد رغم التنبيه' : 'اعتماد');
+  go(null);
+}
+function claimSettle(c, name){
+  dialog('إغلاق الوصل بدون قيد', `<p>وصل <b>${esc(name || '')}</b> بمبلغ ${fmt(c.receipt_amount ?? (+c.sub_amount + +c.inst_amount))}: يُغلق كمعتمد بدون ما يضيف أي مبلغ، لأن المبلغ مسجل من طريق ثاني.</p><label>وين انسجل المبلغ؟<input name="n" required placeholder="مثلاً: من ملف الإقفال، أو سطر كشف الرياض 3 ديسمبر"></label>`,
+    async d => { const {error} = await sb.rpc('tw_settle_claim', {p_claim: c.id, p_note: d.get('n')}); if(error) throw error; toast('أُغلق الوصل'); render(); }, 'إغلاق بدون قيد');
+}
+async function integrityCard(){
+  const {data, error} = await sb.rpc('tw_recon_check');
+  if(error) return '';
+  chkCache = data || [];
+  const L = chkCache, B = b => BANKS[b] || esc(b || ''), who = x => x.member_no != null ? `${x.member_no} — ${esc(x.name || '')}` : '<span class="mut">بدون عضو</span>';
+  const ym = p => p ? monthTxt(p) : '';
+  const groups = [
+    ['gap', 'آخر سطر في كشف كل بنك', x => `${B(x.bank)}: ${esc(x.date)} (قبل ${x.days} يوم)${x.sev === 'high' ? ' — <b>ارفع الكشف من بعد هذا التاريخ</b>' : ''}`],
+    ['claim_open', 'وصولات أعضاء مفتوحة (كل الشهور وكل البنوك)', x => `${who(x)} · ${fmt(x.amount)} · ${ym(x.period)}${x.date ? ' · ' + esc(x.date) : ''} · ${x.status === 'review' ? 'العضو يقول المبلغ المقروء غلط' : 'بانتظار الاعتماد'} · من ${x.days} يوم`],
+    ['line_unknown', 'أسطر كشف بدون عضو (فلوس واصلة ما انحسبت لأحد)', x => `${B(x.bank)} ${esc(x.date)} · ${fmt(x.amount)} · ${ym(x.period)}`],
+    ['line_open', 'أسطر كشف مربوطة بعضو وما اعتُمدت', x => `${who(x)} · ${B(x.bank)} ${esc(x.date)} · ${fmt(x.amount)}`],
+    ['dup_line', 'سطر كشف مكرر محتمل (نفس التحويل مرفوع مرتين)', x => `${who(x)} · ${fmt(x.amount)} · سطر ${x.id} (${B(x.bank)} ${esc(x.date)}) وسطر ${x.id2} (${B(x.bank2)} ${esc(x.date2)})`],
+    ['dup_tx', 'نفس المبلغ مسجل مرتين في نفس الشهر', x => `${who(x)} · ${x.kind === 'subscription' ? 'اشتراك' : 'قسط'} ${fmt(x.amount)} × ${x.n} · ${ym(x.period)}`],
+    ['dup_claim', 'وصل مرفوع مرتين', x => `${who(x)} · ${fmt(x.amount)} · ${esc(x.date)} × ${x.n}`],
+    ['more_bank', 'الكشف أكثر من المسجل (يحتمل فلوس ما انحسبت)', x => `${who(x)} · ${ym(x.period)} · الكشف ${fmt(x.bank_in)} والمسجل ${fmt(x.rec)} · الفرق ${fmt(x.amount)}`],
+    ['more_rec', 'المسجل أكثر من الكشف (بانتظار الكشف، أو تكرار)', x => `${who(x)} · ${ym(x.period)} · المسجل ${fmt(x.rec)} والكشف ${fmt(x.bank_in)} · الفرق ${fmt(x.amount)}${x.covered ? ' · <b style="color:var(--bad)">الكشف يغطي الشهر، راجعه</b>' : ' · كشف ' + B(x.bank) + ' ما وصل لنهاية الشهر'}`],
+    ['line_pre', 'أسطر قبل بداية المنصة (داخلة في الرصيد الافتتاحي، ما تنعتمد)', x => `${B(x.bank)} ${esc(x.date)} · ${fmt(x.amount)}`]];
+  const hi = L.filter(x => x.sev === 'high' && x.t !== 'gap').length;
+  const body = groups.map(([t, title, f]) => { const g = L.filter(x => x.t === t); if(!g.length) return '';
+      const hot = g.some(x => x.sev === 'high');
+      return `<details ${hot && t !== 'more_rec' ? 'open' : ''} style="margin:6px 0"><summary><b style="${hot ? 'color:var(--bad)' : ''}">${title} (${g.length})</b></summary><ul style="margin:6px 0;padding-inline-start:18px">${g.map(x => `<li style="margin:3px 0">${f(x)}</li>`).join('')}</ul></details>`; }).join('');
+  return `<div class="card" id="chkCard"><div class="row sp"><h2 style="margin:0">فحص السلامة: لا تحويل يضيع ولا يتكرر</h2>${hi ? `<span class="chip bad">${hi} بند يحتاج مراجعة</span>` : '<span class="chip okc">✓ ما فيه شي معلّق</span>'}</div>
+    <p class="mut" style="font-size:13px;margin:6px 0">يقارن كل وصولات الأعضاء وأسطر الكشوف وقيود ملف الإقفال لكل عضو وكل شهر. المنصة تمنع تلقائياً: احتساب سطر الكشف أو الوصل مرتين، ورفع نفس الإشعار مرتين، وتسجيل نفس المبلغ يدوياً مرتين في نفس الشهر.</p>${body || '<p class="mut">لا توجد ملاحظات.</p>'}</div>`;
+}
+function bindIntegrity(){}
+
 let rcMonth = null, rcBank = null;
 const spEdit = {}; // توزيع يدوي: period|member → {s, i}
 async function viewRecon(){
@@ -1824,7 +1865,10 @@ async function viewRecon(){
     sb.from('bank_lines').select('*').eq('period', period).eq('bank', rcBank).order('txn_date'),
     sb.from('transfer_claims').select('*').eq('period', period).order('created_at'),
     sb.from('sender_map').select('*'),
-    sb.from('transactions').select('member_id, kind, amount').eq('period', period)]);
+    sb.from('transactions').select('member_id, kind, amount, bank_line_ids').eq('period', period)]);
+  const refIds = [...new Set((txs || []).flatMap(t => t.bank_line_ids || []))];
+  const {data: refL} = refIds.length ? await sb.from('bank_lines').select('id, bank').in('id', refIds) : {data: []};
+  const lineBank = {}; (refL || []).forEach(l => lineBank[l.id] = l.bank);
   const {data: subsUp} = await sb.from('transactions').select('member_id, amount').eq('kind', 'subscription').lte('period', period);
   const subsBy = {}; (subsUp || []).forEach(t => subsBy[t.member_id] = (subsBy[t.member_id] || 0) + +t.amount);
   const e = e0 || e1 || e2 || e3; if(e) throw new Error(/relation|does not exist|schema cache/.test(e.message || '') ? 'هذه الخدمة غير مفعّلة بعد، يُرجى التواصل مع المشرف التقني' : errMsg(e));
@@ -1835,7 +1879,7 @@ async function viewRecon(){
   const memOf = l => l.member_id || (l.sender_key && keyMem[l.sender_key]) || (altKeys(l.description).map(k => keyMem[k]).find(Boolean)) || null;
   const loanOf = id => (loans||[]).find(l => l.member_id === id && l.status === 'disbursed');
   const openOf = id => (loans||[]).find(l => l.member_id === id && OPEN.includes(l.status));
-  const rec = {}; (txs||[]).forEach(t => { const r = rec[t.member_id] ||= {s:0, i:0}; if(t.kind === 'subscription') r.s += +t.amount; else if(t.kind === 'installment') r.i += +t.amount; });
+  const rec = {}; (txs||[]).forEach(t => { if((t.bank_line_ids || []).length && !t.bank_line_ids.some(id => lineBank[id] === rcBank)) return; const r = rec[t.member_id] ||= {s:0, i:0}; if(t.kind === 'subscription') r.s += +t.amount; else if(t.kind === 'installment') r.i += +t.amount; });
   const claimSum = c => +c.sub_amount + +c.inst_amount;
 
   // ربط تلقائي: مطالبة عضو ما له حركة في الكشف ← حركة مجهولة بنفس الحساب أو نفس المبلغ
@@ -1865,12 +1909,16 @@ async function viewRecon(){
   rows.forEach(x => { const o = spEdit[period + '|' + x.m.id]; if(x.st === 'ready' && o && Math.abs(o.s + o.i - Math.max(0, x.R)) < 0.01){ x.sp = {s: o.s, i: o.i}; x.manual = true; } });
   const PRE = 'قسط مقدم قبل صرف القرض';
   const txOf = list => { const tr = []; list.forEach(x => { const l = loanOf(x.m.id), how = x.byClaim ? ' · حسب مطالبة العضو' : x.match ? ' · مطابق لمطالبة العضو' : x.manual ? ' · توزيع يدوي' : '', note = 'مطابقة كشف ' + BANKS[rcBank] + how;
-      if(x.sp.s > 0) tr.push({member_id: x.m.id, period, kind: 'subscription', amount: x.sp.s, loan_id: null, created_by: me.id, note});
-      if(x.sp.i > 0) tr.push({member_id: x.m.id, period, kind: 'installment', amount: x.sp.i, loan_id: l ? l.id : null, created_by: me.id, note: l ? note : note + ' · ' + PRE}); }); return tr; };
+      const bl = x.L.map(l => l.id);
+      if(x.sp.s > 0) tr.push({member_id: x.m.id, period, kind: 'subscription', amount: x.sp.s, loan_id: null, created_by: me.id, note, bank_line_ids: bl});
+      if(x.sp.i > 0) tr.push({member_id: x.m.id, period, kind: 'installment', amount: x.sp.i, loan_id: l ? l.id : null, created_by: me.id, note: l ? note : note + ' · ' + PRE, bank_line_ids: bl}); }); return tr; };
   const doApprove = async list => { const tr = txOf(list);
     if(tr.length){ const {error} = await sb.from('transactions').insert(tr); if(error) throw error; }
-    for(const x of list){ const {error} = await sb.from('bank_lines').update({status: 'approved', member_id: x.m.id}).in('id', x.L.map(l => l.id)); if(error) throw error;
-      if(x.c){ await sb.from('transfer_claims').update({status: 'approved', decided_by: me.id, decided_at: new Date().toISOString()}).eq('id', x.c.id); }
+    for(const x of list){ const upd = {status: 'approved', member_id: x.m.id};
+      if(x.c) upd.claim_id = x.c.id;
+      if(!(x.sp.s > 0) && !(x.sp.i > 0)) upd.settled_note = 'أُغلق على قيد مسجل مسبقاً للشهر نفسه';
+      const {error} = await sb.from('bank_lines').update(upd).in('id', x.L.map(l => l.id)); if(error) throw error;
+      if(x.c){ const {error: ce} = await sb.from('transfer_claims').update({status: 'approved', decided_by: me.id, decided_at: new Date().toISOString()}).eq('id', x.c.id); if(ce) throw ce; }
       delete spEdit[period + '|' + x.m.id]; } };
   const approve = list => { const tr = txOf(list), sum = tr.reduce((a, t) => a + t.amount, 0), closeOnly = list.length - new Set(tr.map(t => t.member_id)).size;
     const det = list.length === 1 ? `<br>${esc(list[0].m.full_name)}: اشتراك <b>${fmt(list[0].sp.s)}</b> · قسط <b>${fmt(list[0].sp.i)}</b>${list[0].sp.i && !loanOf(list[0].m.id) ? ' <span class="mut">(قسط مقدم، يُربط بقرضه فور صرفه)</span>' : ''}` : '';
@@ -1893,7 +1941,8 @@ async function viewRecon(){
       <td>${esc(new Date(x.received_at).toLocaleString('ar-u-ca-gregory-nu-latn', {dateStyle: 'medium', timeStyle: 'short'}))}</td><td>${BANKS[x.bank] || esc(x.bank)}</td><td>${IST[x.status] || esc(x.status)}</td>
       <td>${x.status === 'failed' ? `<span style="color:var(--bad)">${esc(x.error || '')}</span>` : x.status === 'done' ? `${x.lines_total} حركة · الجديد ${x.lines_new} · اعتماد تلقائي ${x.auto_approved}${x.waiting ? ` · <b>تنتظرك ${x.waiting}</b>` : ''}` : ''}</td></tr>`).join('')}</tbody></table>
     <p class="mut" style="font-size:13px;margin:6px 0 0">الحوالة التي تطابق إشعار العضو، أو التي لا إشعار لها، تُعتمد تلقائياً (الاشتراك أولاً والباقي قسط). أما المختلفة عن إشعار العضو ومجهولة المصدر فتبقى أدناه بانتظار قرارك.</p></div>` : '';
-  $('view').innerHTML = mcHtml + inboxHtml + `<div class="card"><div class="row sp"><h2 style="margin:0">مطابقة الحوالات</h2>
+  const chkHtml = await integrityCard();
+  $('view').innerHTML = chkHtml + mcHtml + inboxHtml + `<div class="card"><div class="row sp"><h2 style="margin:0">مطابقة الحوالات</h2>
       <div class="row"><label style="margin:0;min-width:150px">الشهر<input type="month" id="rcM" value="${rcMonth}"></label>
       <label style="margin:0;min-width:130px">الحساب<select id="rcB">${BANK_ORDER.filter(b => b !== 'other').map(b => `<option value="${b}" ${b === rcBank ? 'selected' : ''}>${BANKS[b]}</option>`).join('')}</select></label></div></div>
     <p class="mut">ارفع كشف الحساب (PDF أو Excel) كما يصدر من البنك أو كما يصلك بالبريد. تتعرّف المنصة على المحوِّل من رقم حسابه أو الآيبان أو اسمه، وتطابقه مع مطالبات الأعضاء. التحويلات من يوم ${CUT_DAY} فما بعد تُحتسب للشهر القادم.</p>
@@ -1923,7 +1972,7 @@ async function viewRecon(){
   ${review.length ? `<div class="card"><h2>مطالبات غير موجودة في الكشف (${review.length})</h2><table class="stack"><thead><tr><th>العضو</th><th class="n">اشتراك</th><th class="n">قسط</th><th>المرجع</th><th></th></tr></thead><tbody>${review.map(c => `<tr>
       <td>${mLink(c.member_id, byId[c.member_id]?.full_name)}<br><span class="mut" style="font-size:12px">${c.transfer_date ? esc(c.transfer_date) + ' · ' : ''}${c.from_account ? 'من ' + esc(c.from_account) : ''}</span></td>
       <td class="n">${fmt(c.sub_amount)}</td><td class="n">${fmt(c.inst_amount)}</td><td>${esc(c.ref || '—')}${c.receipt_path ? ` · <a href="#" data-doc="${esc(c.receipt_path)}">الإشعار</a>` : ''}</td>
-      <td><div class="row"><button type="button" data-cok="${c.id}">اعتماد يدوي</button><button type="button" data-cno="${c.id}">رفض</button></div></td></tr>`).join('')}</tbody></table></div>` : ''}
+      <td><div class="row"><button type="button" data-cok="${c.id}">اعتماد يدوي</button><button type="button" data-cset="${c.id}">مسجل مسبقاً</button><button type="button" data-cno="${c.id}">رفض</button></div></td></tr>`).join('')}</tbody></table></div>` : ''}
   ${wrong.length ? `<div class="card" style="border-color:#efc9c6"><h2>يفيد العضو بأن المبلغ المقروء غير صحيح (${wrong.length})</h2><p class="mut">افتح الإشعار وأدخل المبلغ الصحيح واعتمده، وسيُطابَق بعدها مع كشف البنك.</p><table class="stack"><thead><tr><th>العضو</th><th class="n">قرأته المنصة</th><th class="n">العضو كتب</th><th>المبلغ الصحيح</th></tr></thead><tbody>${wrong.map(c => `<tr>
       <td>${mLink(c.member_id, byId[c.member_id]?.full_name)}<br><span class="mut" style="font-size:12px">${c.transfer_date ? esc(c.transfer_date) : ''}${c.receipt_path ? ` · <a href="#" data-doc="${esc(c.receipt_path)}">الإشعار</a>` : ''}</span></td>
       <td class="n">${c.read_amount != null ? fmt(c.read_amount) : '—'}</td><td class="n">${c.member_amount != null ? fmt(c.member_amount) : '—'}</td>
@@ -1975,14 +2024,10 @@ async function viewRecon(){
     const v = +document.querySelector(`[data-wamt="${b.dataset.wok}"]`).value; if(!(v > 0)) throw new Error('اكتب المبلغ الصحيح من الإشعار');
     const {error} = await sb.rpc('tw_claim_fix', {p_claim: +b.dataset.wok, p_amount: v}); if(error) throw error;
     toast('عُدّل المبلغ، وسيُطابَق مع كشف البنك'); render(); }));
-  document.querySelectorAll('[data-cok]').forEach(b => b.onclick = () => { const c = claims.find(x => x.id === +b.dataset.cok), l = loanOf(c.member_id);
-    dialog('اعتماد يدوي', `<p>سيُسجَّل لـ <b>${esc(byId[c.member_id]?.full_name)}</b> اشتراك ${fmt(c.sub_amount)} وقسط ${fmt(c.inst_amount)} عن ${monthTxt(period)}، دون وجوده في الكشف. تأكّد من وصول المبلغ.</p>`, async () => {
-      const tr = []; if(+c.sub_amount) tr.push({member_id: c.member_id, period, kind: 'subscription', amount: +c.sub_amount, loan_id: null, created_by: me.id, note: 'مطالبة عضو — اعتماد يدوي'});
-      if(+c.inst_amount) tr.push({member_id: c.member_id, period, kind: l ? 'installment' : 'subscription', amount: +c.inst_amount, loan_id: l ? l.id : null, created_by: me.id, note: 'مطالبة عضو — اعتماد يدوي'});
-      if(tr.length){ const {error} = await sb.from('transactions').insert(tr); if(error) throw error; }
-      const {error} = await sb.from('transfer_claims').update({status: 'approved', decided_by: me.id, decided_at: new Date().toISOString()}).eq('id', c.id); if(error) throw error;
-      toast('تم الاعتماد'); render(); }, 'اعتماد'); });
-  bindMonthCard(period);
+  document.querySelectorAll('[data-cok]').forEach(b => b.onclick = () => { const c = claims.find(x => x.id === +b.dataset.cok);
+    claimManual(c, byId[c.member_id]?.full_name, period); });
+  document.querySelectorAll('[data-cset]').forEach(b => b.onclick = () => { const c = claims.find(x => x.id === +b.dataset.cset); claimSettle(c, byId[c.member_id]?.full_name); });
+  bindMonthCard(period); bindIntegrity();
   if($('rcOk')) $('rcOk').onclick = () => approve(ready.filter(x => !x.mismatch || x.manual));
   document.querySelectorAll('[data-rok]').forEach(b => b.onclick = () => approve(ready.filter(x => x.m.id === +b.dataset.rok)));
   document.querySelectorAll('[data-rcl]').forEach(b => b.onclick = () => { const x = ready.find(x => x.m.id === +b.dataset.rcl); approve([{...x, sp: x.spClaim, byClaim: true}]); });
